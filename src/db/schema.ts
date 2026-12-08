@@ -2,6 +2,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -153,3 +154,68 @@ export const jobLeases = pgTable("job_leases", {
   name: text("name").primaryKey(),
   lockedUntil: tz("locked_until").notNull(),
 });
+
+/**
+ * Every email the app sent or tried to send, for the back office. Links carrying secret tokens are redacted before
+ * storage (a leaked log must never open a vault or sign anyone in) and the bodies are encrypted. Kept 180 days.
+ */
+export const emailLog = pgTable(
+  "email_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    to: text("to").notNull(),
+    subject: text("subject").notNull(),
+    /** Which template: login, reminder, release, released_notice, contact_added, claim_invite, claim_pending, claim_rejected. */
+    kind: text("kind").notNull(),
+    /** sent = accepted by the provider; failed = the provider refused or was unreachable; logged = printed (development). */
+    status: text("status").$type<"sent" | "failed" | "logged">().notNull(),
+    provider: text("provider").notNull(),
+    /** The provider's id for the message (Resend), used to look up its delivery status. */
+    providerId: text("provider_id"),
+    error: text("error"),
+    /** encrypted, redacted */
+    html: text("html"),
+    /** encrypted, redacted */
+    text: text("text"),
+  },
+  (t) => [index("email_log_to_idx").on(t.to), index("email_log_created_idx").on(t.createdAt)],
+);
+
+/** Every verified Paddle webhook, as received, with what we did with it. */
+export const billingEvents = pgTable(
+  "billing_events",
+  {
+    /** Paddle's event_id (retries of the same event share it). */
+    id: text("id").primaryKey(),
+    eventType: text("event_type").notNull(),
+    occurredAt: tz("occurred_at"),
+    receivedAt: tz("received_at").notNull().defaultNow(),
+    /** How many times Paddle delivered it. */
+    deliveries: integer("deliveries").notNull().default(1),
+    subscriptionId: text("subscription_id"),
+    customerId: text("customer_id"),
+    userId: uuid("user_id"),
+    /** applied, ignored, no user, invalid payload, or the error that made Paddle retry. */
+    outcome: text("outcome").notNull(),
+    payload: jsonb("payload").notNull(),
+  },
+  (t) => [index("billing_events_received_idx").on(t.receivedAt), index("billing_events_user_idx").on(t.userId)],
+);
+
+/** Every change made in the back office (who, what, to whom). Kept after the user is deleted. */
+export const adminAudit = pgTable(
+  "admin_audit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: tz("at").notNull().defaultNow(),
+    adminEmail: text("admin_email").notNull(),
+    action: text("action").notNull(),
+    targetUserId: uuid("target_user_id"),
+    targetEmail: text("target_email"),
+    details: jsonb("details"),
+  },
+  (t) => [index("admin_audit_at_idx").on(t.at), index("admin_audit_target_idx").on(t.targetUserId)],
+);
+
+export type EmailLogRow = typeof emailLog.$inferSelect;

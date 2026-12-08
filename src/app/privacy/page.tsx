@@ -28,12 +28,16 @@ export default function PrivacyPage() {
           (encrypted).
         </li>
         <li>
-          <strong>Subscription:</strong> your subscription status and Paddle&apos;s customer and subscription IDs. We never see
-          or store your card details: Paddle does.
+          <strong>Subscription:</strong> your subscription status, Paddle&apos;s customer and subscription IDs, and the
+          subscription updates Paddle sends us. We never see or store your card details: Paddle does.
         </li>
         <li>
           <strong>Security data:</strong> sign-in links and session records, and a one-way hash of your IP address used to
           stop abuse (we never store the IP address itself).
+        </li>
+        <li>
+          <strong>Emails we send:</strong> a copy of each email we send to you or your contacts, with the private links
+          removed, so we can answer questions about it.
         </li>
         <li>
           <strong>How you found us:</strong> the page or ad campaign you signed up from.
@@ -77,7 +81,7 @@ export default function PrivacyPage() {
       <p>
         We keep your data while you have an account. When you delete your account, your vault, contacts and account data are
         deleted immediately, and disappear from database backups within 30 days. Sign-in links and abuse counters are deleted
-        within a few days. Paddle keeps payment records for as long as tax law requires.
+        within a few days, and copies of the emails we sent after 180 days. Paddle keeps payment records for as long as tax law requires.
       </p>
 
       <h2>Cookies</h2>

@@ -50,6 +50,13 @@
       "when": 1793831186088,
       "tag": "0006_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796768983277,
+      "tag": "0007_back_office",
+      "breakpoints": true
     }
   ]
 }

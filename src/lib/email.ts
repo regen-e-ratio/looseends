@@ -1,8 +1,20 @@
 import "server-only";
 import nodemailer from "nodemailer";
 import { APP_NAME, appUrl } from "./config";
+import { db, schema } from "@/db";
+import { encrypt } from "./crypto";
 
-export type Email = { to: string; subject: string; html: string; text: string; replyTo?: string };
+export type EmailKind =
+  | "login"
+  | "reminder"
+  | "release"
+  | "released_notice"
+  | "contact_added"
+  | "claim_invite"
+  | "claim_pending"
+  | "claim_rejected";
+
+export type Email = { kind: EmailKind; to: string; subject: string; html: string; text: string; replyTo?: string };
 
 /** Sender is always shown as APP_NAME; EMAIL_FROM may be "Name <addr>" or a bare address. */
 function from(): string {
@@ -17,10 +29,54 @@ export function emailProvider(): "resend" | "smtp" | "console" {
   return "console";
 }
 
+/**
+ * Removes the secrets from links (sign-in, check-in, claim and access links), so a stored copy of an email can
+ * never be used to sign in or open a vault.
+ */
+export function redactLinks(s: string): string {
+  return s
+    .replace(/(\/(?:access|claim)\/)[A-Za-z0-9_~.%-]+/g, "$1[redacted]")
+    .replace(/([?&](?:token|t)=)[^&\s"'<]+/g, "$1[redacted]");
+}
+
+/** Keeps a redacted, encrypted copy for the back office. Logging must never stop an email from going out. */
+async function logEmail(
+  email: Email,
+  provider: string,
+  result: { status: "sent" | "failed" | "logged"; providerId?: string | null; error?: string },
+) {
+  try {
+    await db.insert(schema.emailLog).values({
+      to: email.to,
+      subject: email.subject,
+      kind: email.kind,
+      status: result.status,
+      provider,
+      providerId: result.providerId ?? null,
+      error: result.error?.slice(0, 2000) ?? null,
+      html: encrypt(redactLinks(email.html)),
+      text: encrypt(redactLinks(email.text)),
+    });
+  } catch (err) {
+    console.error("email log failed", err);
+  }
+}
+
 export async function sendEmail(input: Email): Promise<void> {
   // Subjects and addresses must be one line: user-provided names end up in subjects (no header injection).
   const email = { ...input, to: input.to.replace(/[\r\n]/g, ""), subject: input.subject.replace(/[\r\n\t]+/g, " ") };
   const provider = emailProvider();
+  try {
+    const providerId = await deliver(email, provider);
+    await logEmail(email, provider, { status: provider === "console" ? "logged" : "sent", providerId });
+  } catch (err) {
+    await logEmail(email, provider, { status: "failed", error: err instanceof Error ? err.message : String(err) });
+    throw err;
+  }
+}
+
+/** Sends through the configured provider. Returns the provider's message id when there is one. */
+async function deliver(email: Email, provider: ReturnType<typeof emailProvider>): Promise<string | null> {
   if (provider === "resend") {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -35,7 +91,8 @@ export async function sendEmail(input: Email): Promise<void> {
       }),
     });
     if (!res.ok) throw new Error(`Resend error ${res.status}: ${await res.text()}`);
-    return;
+    const body = (await res.json().catch(() => null)) as { id?: unknown } | null;
+    return typeof body?.id === "string" ? body.id : null;
   }
   if (provider === "smtp") {
     const port = Number(process.env.SMTP_PORT || 465);
@@ -45,13 +102,26 @@ export async function sendEmail(input: Email): Promise<void> {
       secure: port === 465,
       auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
-    await transport.sendMail({ from: from(), ...email });
-    return;
+    const info = await transport.sendMail({ from: from(), to: email.to, subject: email.subject, html: email.html, text: email.text, replyTo: email.replyTo });
+    return info.messageId ?? null;
   }
   if (process.env.VERCEL_ENV === "production") {
     throw new Error("No email provider configured. Set RESEND_API_KEY (or SMTP_*) in Vercel.");
   }
   console.log(`\n📧 [dev email] to=${email.to} subject=${JSON.stringify(email.subject)}\n${email.text}\n`);
+  return null;
+}
+
+/** Resend's latest delivery event for a message (delivered, bounced, opened…). Needs a full-access API key. */
+export async function resendDeliveryStatus(id: string): Promise<string> {
+  if (!process.env.RESEND_API_KEY) return "Resend is not configured";
+  const res = await fetch(`https://api.resend.com/emails/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+    cache: "no-store",
+  });
+  if (!res.ok) return res.status === 401 || res.status === 403 ? "Unavailable (the API key can only send)" : `Unavailable (Resend ${res.status})`;
+  const body = (await res.json().catch(() => null)) as { last_event?: unknown } | null;
+  return typeof body?.last_event === "string" ? body.last_event : "unknown";
 }
 
 // ---------- templates ----------
@@ -82,6 +152,7 @@ const p = (s: string) => `<p>${s}</p>`;
 
 export function loginEmail(to: string, link: string): Email {
   return {
+    kind: "login",
     to,
     subject: `Your ${APP_NAME} sign-in link`,
     html: layout(
@@ -104,6 +175,7 @@ export function reminderEmail(opts: {
   const date = opts.releaseDate.toUTCString().replace(/ \d\d:\d\d:\d\d GMT$/, "");
   const who = `${opts.recipientCount} trusted contact${opts.recipientCount === 1 ? "" : "s"}`;
   return {
+    kind: "reminder",
     to: opts.to,
     subject: `${opts.test ? "[Test] " : ""}Please confirm you're OK — ${APP_NAME} check-in`,
     html: layout(
@@ -133,6 +205,7 @@ export function releaseEmail(opts: {
 }): Email {
   const reason = releaseReason(opts.mode, opts.ownerName);
   return {
+    kind: "release",
     to: opts.to,
     subject: `${opts.ownerName} left important information for you`,
     html: layout(
@@ -155,6 +228,7 @@ export function releasedNoticeEmail(opts: { to: string; count: number; mode: "ch
       ? "A trusted contact asked for access and you didn't reject it in time"
       : "You didn't respond to your check-in reminders";
   return {
+    kind: "released_notice",
     to: opts.to,
     subject: `Your ${APP_NAME} vault has been released`,
     html: layout(
@@ -168,6 +242,7 @@ export function releasedNoticeEmail(opts: { to: string; count: number; mode: "ch
 
 export function contactAddedEmail(opts: { to: string; recipientName: string; ownerName: string; ownerEmail: string }): Email {
   return {
+    kind: "contact_added",
     to: opts.to,
     subject: `${opts.ownerName} named you as a trusted contact`,
     html: layout(
@@ -190,6 +265,7 @@ function fmtDate(d: Date): string {
 /** Sent to each trusted contact when the owner uses claim mode: their personal "request access" link. */
 export function claimInviteEmail(opts: { to: string; recipientName: string; ownerName: string; ownerEmail: string; link: string; waitDays: number }): Email {
   return {
+    kind: "claim_invite",
     to: opts.to,
     subject: `${opts.ownerName} named you as a trusted contact`,
     html: layout(
@@ -211,6 +287,7 @@ export function claimInviteEmail(opts: { to: string; recipientName: string; owne
 export function claimPendingEmail(opts: { to: string; name: string | null; claimantName: string; link: string; releaseDate: Date; reminder?: boolean }): Email {
   const date = fmtDate(opts.releaseDate);
   return {
+    kind: "claim_pending",
     to: opts.to,
     subject: `${opts.reminder ? "Reminder: " : ""}${opts.claimantName} requested access to your ${APP_NAME} vault`,
     html: layout(
@@ -227,6 +304,7 @@ export function claimPendingEmail(opts: { to: string; name: string | null; claim
 /** Sent to the contact whose request the owner rejected. */
 export function claimRejectedEmail(opts: { to: string; recipientName: string; ownerName: string }): Email {
   return {
+    kind: "claim_rejected",
     to: opts.to,
     subject: `${opts.ownerName} responded to your request`,
     html: layout(

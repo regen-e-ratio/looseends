@@ -421,6 +421,7 @@ async function housekeeping() {
   await db.delete(loginTokens).where(lt(loginTokens.createdAt, new Date(Date.now() - DAY)));
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await db.delete(rateLimits).where(lt(rateLimits.windowStart, new Date(Date.now() - 2 * DAY)));
+  await db.delete(schema.emailLog).where(lt(schema.emailLog.createdAt, new Date(Date.now() - 180 * DAY)));
 }
 
 const TIME_BUDGET_MS = 45_000;

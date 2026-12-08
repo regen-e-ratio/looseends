@@ -112,6 +112,11 @@ The sandbox is a separate Paddle account where nothing is real: test cards, no m
 5. In Vercel, replace the four `PADDLE_*` values with the live ones (the client token starts with `live_`) and redeploy. `/api/health` now shows `"payments": "production"`.
 6. Buy a subscription with your own card, then refund yourself in Paddle (*Transactions → the payment → Refund*).
 
+## Step 8: Back office
+1. In Vercel → **Settings → Environment Variables**, add `ADMIN_EMAILS` = your email address (several, separated by commas, for more people). Redeploy.
+2. Sign in to the site normally with that address. A dark **Back office** button appears in the header; it opens `https://www.looseends.life/admin`. For everyone else that address is a "page not found".
+3. *(Optional)* To see live delivery status (delivered, bounced…) on an email's page, the `RESEND_API_KEY` must have **Full access** (Resend → API Keys). A "Sending access" key still sends email; the back office then just says the status is unavailable.
+
 That's it. 🎉
 
 ---

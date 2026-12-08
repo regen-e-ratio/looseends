@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { accessLevel } from "@/lib/billing";
+import { isAdmin } from "@/lib/admin";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
@@ -18,6 +19,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <Logo href="/dashboard" />
           <NavLinks />
           <div className="ml-auto flex items-center gap-3 text-sm">
+            {isAdmin(user) && (
+              <Link href="/admin" className="rounded-md bg-stone-900 px-2 py-1 text-xs font-medium text-white hover:bg-stone-700">
+                Back office
+              </Link>
+            )}
             <span className="hidden text-stone-500 sm:inline">{user.email}</span>
             <form action={logoutAction}>
               <button className="rounded-md px-2 py-1 text-stone-600 hover:bg-stone-100">Sign out</button>

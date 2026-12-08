@@ -27,6 +27,14 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
    - Deleting an account cancels its subscription first; if Paddle can't be reached, nothing is deleted.
    - The subscribe page is the only page whose Content-Security-Policy allows Paddle's script and checkout iframe; it reloads itself if reached by in-app navigation.
 
+7. **Back office** (`/admin`, for the addresses in `ADMIN_EMAILS`; a 404 for everyone else). Every change is recorded in an audit log (`admin_audit`).
+   - **Overview**: sign-ups, subscribers, switches, releases, emails and Paddle problems; switches that need attention.
+   - **Users**: search (also by a contact's email or a Paddle id) and filters. A user's page shows the account, subscription, release switch, contacts, vault items (kinds and sharing only: **contents are never decrypted**), emails, Paddle events and back-office changes. Operations: turn the switch on for free / off, record a check-in, revoke & reset a release, run the daily check for them, send a test reminder, re-read or cancel the subscription in Paddle, sign out everywhere, manage contacts' claim links, delete the account (cancels Paddle first).
+   - **Emails**: every email sent (`email_log`, written by `sendEmail`), with the message. Secret links are redacted before storing and the bodies are encrypted; kept 180 days. With a full-access Resend key, an email's page shows its live delivery status.
+   - **Payments**: every verified Paddle webhook (`billing_events`) with its payload and what the app did with it.
+   - **Database**: every table, searchable, row by row; whitelisted fields are editable with type checks (`src/lib/admin-data.ts`). Encrypted columns and token hashes are never shown.
+   - **System**: configuration checks, run the daily job now, reset rate limits.
+
 ## Stack
 
 - **Next.js 16** (App Router, Server Actions), React 19, Tailwind CSS 4
@@ -51,11 +59,13 @@ src/
     api/health/                  config self-check (booleans only)
     api/paddle/webhook/          Paddle subscription events (signature-verified)
     subscribe/                   activate the release switch: Paddle overlay checkout, then confirmation
+    admin/                       back office (overview, users, emails, payments, database, audit log, system)
     terms/, privacy/, refunds/   legal pages Paddle requires (operator from LEGAL_NAME / LEGAL_ADDRESS)
     actions/                     server actions (all re-check session + ownership)
   lib/
     switch.ts                    dead man's switch state machine (evaluateSwitch is pure)
     billing.ts                   Paddle API + webhook handling; billing-rules.ts = access levels, signatures, ordering (pure)
+    admin.ts  admin-data.ts      back-office access (ADMIN_EMAILS), audit log; which tables/columns can be browsed and edited
     auth.ts  crypto.ts  email.ts  vault.ts  items.ts  config.ts
   marketing/ads/                 one component per ad design + registry of audiences (index.ts)
   marketing/pages/home.ts        homepage copy
@@ -63,6 +73,7 @@ src/
   db/schema.ts                   Drizzle schema
 drizzle/                         SQL migrations (applied automatically by `npm run build`)
 e2e/full-flow.mjs                end-to-end test of the whole lifecycle
+e2e/admin.mjs                    end-to-end test of the back office
 ```
 
 ## Local development
@@ -84,6 +95,12 @@ Runs the full lifecycle (sign-up → items → contacts → per-contact sharing 
 npm run build && npm start > /tmp/server.log 2>&1 &
 set -a; . ./.env.local; set +a
 SERVER_LOG=/tmp/server.log node e2e/full-flow.mjs     # needs Playwright installed globally (NODE_PATH)
+```
+
+### Back-office test
+With the server above started with `ADMIN_EMAILS=admin@example.com`:
+```bash
+SERVER_LOG=/tmp/server.log node e2e/admin.mjs
 ```
 
 ### Ad pages fit on one screen

@@ -155,27 +155,38 @@ export async function syncCheckout(userId: string, transactionId: string): Promi
   return "done";
 }
 
-/** Handles one verified webhook event. Throws on temporary failures so Paddle retries. */
-export async function handlePaddleEvent(event: { event_type?: unknown; data?: unknown }): Promise<void> {
+export type EventOutcome = "applied" | "ignored" | "no user" | "invalid payload";
+
+/** Handles one verified webhook event and says what it did. Throws on temporary failures so Paddle retries. */
+export async function handlePaddleEvent(event: { event_type?: unknown; data?: unknown }): Promise<{ outcome: EventOutcome; userId: string | null }> {
   const type = typeof event.event_type === "string" ? event.event_type : "";
   if (type.startsWith("subscription.")) {
     const parsed = paddleSubscriptionSchema.safeParse(event.data);
     if (!parsed.success) {
       console.error("Paddle webhook: unexpected subscription payload", type, parsed.error.issues);
-      return;
+      return { outcome: "invalid payload", userId: null };
     }
     const userId = await findSubscriptionOwner(parsed.data);
     if (!userId || !(await applySubscription(userId, parsed.data))) {
       console.warn("Paddle webhook: no user for subscription", parsed.data.id);
+      return { outcome: "no user", userId: null };
     }
-    return;
+    return { outcome: "applied", userId };
   }
   if (type === "transaction.completed" || type === "transaction.paid") {
     const parsed = paddleTransactionSchema.safeParse(event.data);
-    if (!parsed.success || !parsed.data.subscription_id) return;
+    if (!parsed.success) return { outcome: "invalid payload", userId: null };
+    if (!parsed.data.subscription_id) return { outcome: "ignored", userId: null };
     const userId = userIdFromCustomData(parsed.data.custom_data);
-    if (!userId) return;
+    if (!userId) return { outcome: "no user", userId: null };
     // The subscription's own events may have arrived first, without a way to find the user: fetch its state now.
     await applySubscription(userId, await fetchSubscription(parsed.data.subscription_id));
+    return { outcome: "applied", userId };
   }
+  return { outcome: "ignored", userId: null };
+}
+
+/** Re-reads a user's subscription from Paddle and stores it (back office). */
+export async function resyncSubscription(userId: string, subscriptionId: string): Promise<User | null> {
+  return applySubscription(userId, await fetchSubscription(subscriptionId));
 }
