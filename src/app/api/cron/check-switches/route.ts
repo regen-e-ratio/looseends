@@ -3,6 +3,7 @@ import { runSwitchCheck } from "@/lib/switch";
 import { oauthHousekeeping } from "@/lib/oauth";
 import { pruneEvents, record } from "@/lib/log";
 import { sendDailyDigest } from "@/lib/alerts";
+import { sendRenewalReminders } from "@/lib/renewals";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -43,8 +44,9 @@ export async function GET(req: Request) {
       return null;
     }
   };
+  const renewalReminders = await step("renewal_reminders", sendRenewalReminders);
   await step("oauth_housekeeping", oauthHousekeeping);
   const pruned = await step("prune_events", pruneEvents);
   const digest = await step("digest", sendDailyDigest);
-  return Response.json({ ...summary, pruned, digest });
+  return Response.json({ ...summary, renewalReminders, pruned, digest });
 }

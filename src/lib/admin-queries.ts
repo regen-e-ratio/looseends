@@ -43,7 +43,7 @@ export const USER_FILTERS = {
   },
 } satisfies Record<string, { label: string; where: SQL }>;
 export type UserFilter = keyof typeof USER_FILTERS;
-export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest"] as const;
+export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest", "renewal_reminder"] as const;
 
 // ---------- overview ----------
 

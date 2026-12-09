@@ -57,6 +57,7 @@ export const TABLES: Record<string, TableConf> = {
       "billingPeriodEndsAt",
       "billingCancelsAt",
       "billingUpdatedAt",
+      "renewalReminderFor",
     ],
     deletable: false, // from the user page, which cancels the subscription first
     encrypted: ["checkInToken"],

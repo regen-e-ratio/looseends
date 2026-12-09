@@ -194,9 +194,21 @@ try {
 
   step("the daily job records its run, prunes old events and sends the digest");
   await sql`insert into app_events (at, level, source, name, message) values (now() - interval '20 days', 'info', 'server', 'e2e.old_info', 'old'), (now() - interval '20 days', 'error', 'server', 'e2e.old_error', 'old')`;
+  // Renewal reminders: one subscriber renewing in 10 days gets one; one who cancelled doesn't.
+  const renewing = `renewing+${stamp}@example.com`;
+  const cancelling = `cancelling+${stamp}@example.com`;
+  await sql`insert into users (email, billing_status, billing_period_ends_at) values (${renewing}, 'active', now() + interval '10 days')`;
+  await sql`insert into users (email, billing_status, billing_period_ends_at, billing_cancels_at) values (${cancelling}, 'active', now() + interval '10 days', now() + interval '10 days')`;
   const cron = await fetch(`${BASE}/api/cron/check-switches`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
   assert.equal(cron.status, 200);
   const cronBody = await cron.json();
+  assert.ok(cronBody.renewalReminders.sent >= 1);
+  const reminder = await waitEmail(renewing, "renews on");
+  assert.match(reminder, /Manage my subscription|Settings/);
+  assert.equal(emailsTo(cancelling).length, 0, "no reminder for a cancelled subscription");
+  const [renewed] = await sql`select renewal_reminder_for = billing_period_ends_at as done from users where email = ${renewing}`;
+  assert.ok(renewed.done, "remembered, so it's sent once per renewal");
+  await sql`delete from users where email in (${renewing}, ${cancelling})`;
   assert.ok(cronBody.pruned.deleted >= 1);
   assert.equal(cronBody.digest.sentTo, 1);
   const [run] = await sql`select * from app_events where name = 'cron.run'`;

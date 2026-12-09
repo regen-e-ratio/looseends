@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { requestLoginAction, type LoginState } from "@/app/actions/auth";
 import { SubmitButton } from "@/components/submit-button";
@@ -37,6 +38,17 @@ export function LoginForm({ attribution = {} }: { attribution?: Record<string, s
         <Input id="email" name="email" type="email" autoComplete="email" required autoFocus placeholder="you@example.com" />
       </Field>
       <SubmitButton className="w-full" pendingText="Sending…" pending={pending}>Email me a sign-in link</SubmitButton>
+      <p className="text-center text-xs text-stone-500">
+        By continuing, you agree to the{" "}
+        <Link href="/terms" className="underline hover:text-stone-700">
+          Terms
+        </Link>{" "}
+        and the{" "}
+        <Link href="/privacy" className="underline hover:text-stone-700">
+          Privacy notice
+        </Link>
+        .
+      </p>
     </form>
   );
 }

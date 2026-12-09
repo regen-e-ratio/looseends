@@ -99,7 +99,8 @@ The sandbox is a separate Paddle account where nothing is real: test cards, no m
    | `PADDLE_PRICE_ID` | the `pri_…` price ID |
    | `PADDLE_WEBHOOK_SECRET` | the notification secret key |
    | `LEGAL_NAME` | your name or company name, shown on the terms and privacy pages |
-   | `LEGAL_ADDRESS` | your business address (required in the EU for the privacy notice) |
+   | `LEGAL_ADDRESS` | your business address (required in the EU and UK for the terms and privacy notice) |
+   | `UK_REPRESENTATIVE` | *(once appointed)* your UK GDPR representative's name, address and email, shown in the privacy notice |
    | `SUPPORT_EMAIL` | an address you read (defaults to `support@looseends.life`, which only works if you set up forwarding for it) |
 
 9. **Test:** `/api/health` shows `"payments": "sandbox"`. Sign up with a new email and pay with card **4242 4242 4242 4242**, any future expiry date, any CVC. Finish onboarding with a contact first; after paying, your switch turns on within a few seconds. In *Settings → Manage subscription* you can see the invoice and cancel; Settings then says when it ends.

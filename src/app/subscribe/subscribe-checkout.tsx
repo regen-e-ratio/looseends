@@ -130,8 +130,12 @@ export function SubscribeCheckout({ token, priceId, environment, email, userId, 
         <Alert tone="warning">The payment window couldn&apos;t load. Check your connection or ad blocker, then reload the page.</Alert>
       )}
       <Button className="w-full" onClick={openCheckout} disabled={!paddle}>
-        {phase === "loading" ? "Loading…" : renew ? "Renew my subscription" : "Subscribe"}
+        {phase === "loading" ? "Loading…" : renew ? "Renew: billed yearly, renews automatically" : "Subscribe: billed yearly, renews automatically"}
       </Button>
+      <p className="text-center text-xs text-stone-600">
+        By subscribing you agree that it renews every {period} at {price ?? fallbackPrice} (plus any tax) until you cancel. We
+        email you before each renewal; cancel online any time in Settings.
+      </p>
     </div>
   );
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "renewal_reminder_for" timestamp with time zone;

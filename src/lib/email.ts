@@ -1,6 +1,6 @@
 import "server-only";
 import nodemailer from "nodemailer";
-import { APP_NAME, appUrl } from "./config";
+import { APP_NAME, PLAN, SUPPORT_EMAIL, appUrl } from "./config";
 import { db, schema } from "@/db";
 import { encrypt } from "./crypto";
 import { log } from "./log";
@@ -15,7 +15,8 @@ export type EmailKind =
   | "claim_pending"
   | "claim_rejected"
   | "error_alert"
-  | "daily_digest";
+  | "daily_digest"
+  | "renewal_reminder";
 
 export type Email = { kind: EmailKind; to: string; subject: string; html: string; text: string; replyTo?: string };
 
@@ -155,6 +156,17 @@ function button(href: string, label: string): string {
 
 const p = (s: string) => `<p>${s}</p>`;
 
+/** The privacy information owed to people who never signed up (GDPR Article 14): in every email to a trusted contact. */
+function contactNotice(ownerName: string): { html: string; text: string } {
+  const privacy = `${appUrl()}/privacy`;
+  return {
+    html: p(
+      `<span style="font-size:12px;color:#78716c">You're receiving this because ${esc(ownerName)} added you as a trusted contact on ${esc(APP_NAME)}. We use your name and email address only for this. How we handle them, and your rights: <a href="${esc(privacy)}" style="color:#78716c">${esc(privacy)}</a>. To stop hearing from us, write to ${esc(SUPPORT_EMAIL)}.</span>`,
+    ),
+    text: `\n\n--\nYou're receiving this because ${ownerName} added you as a trusted contact on ${APP_NAME}. We use your name and email address only for this. How we handle them, and your rights: ${privacy}. To stop hearing from us, write to ${SUPPORT_EMAIL}.`,
+  };
+}
+
 export function loginEmail(to: string, link: string): Email {
   return {
     kind: "login",
@@ -220,9 +232,10 @@ export function releaseEmail(opts: {
         ) +
         p(`${esc(reason)}, so this information is now available to you.`) +
         button(opts.link, "View the information") +
-        p(`<span style="font-size:13px;color:#78716c">This link is personal to you — please don't forward it. We're sorry if this message reaches you at a difficult time.</span>`),
+        p(`<span style="font-size:13px;color:#78716c">This link is personal to you — please don't forward it. We're sorry if this message reaches you at a difficult time.</span>`) +
+        contactNotice(opts.ownerName).html,
     ),
-    text: `Dear ${opts.recipientName},\n\n${opts.ownerName} (${opts.ownerEmail}) used ${APP_NAME} to leave you important information to be shared if they could no longer check in. ${reason}, so it is now available to you:\n\n${opts.link}\n\nThis link is personal to you — please don't forward it.`,
+    text: `Dear ${opts.recipientName},\n\n${opts.ownerName} (${opts.ownerEmail}) used ${APP_NAME} to leave you important information to be shared if they could no longer check in. ${reason}, so it is now available to you:\n\n${opts.link}\n\nThis link is personal to you — please don't forward it.${contactNotice(opts.ownerName).text}`,
   };
 }
 
@@ -245,6 +258,25 @@ export function releasedNoticeEmail(opts: { to: string; count: number; mode: "ch
   };
 }
 
+/** Sent about 30 days before each yearly renewal (California's automatic-renewal law, the UK's subscription rules). */
+export function renewalReminderEmail(opts: { to: string; name: string | null; renewsOn: Date }): Email {
+  const date = fmtDate(opts.renewsOn);
+  const link = `${appUrl()}/settings`;
+  return {
+    kind: "renewal_reminder",
+    to: opts.to,
+    subject: `Your ${APP_NAME} subscription renews on ${date}`,
+    html: layout(
+      p(`Hi ${esc(opts.name || "there")},`) +
+        p(`Your yearly ${esc(APP_NAME)} subscription renews automatically on <strong>${esc(date)}</strong>, at the yearly price shown on your last receipt (${esc(PLAN.usd)} or ${esc(PLAN.eur)} a year, plus any tax, unless we told you of a change).`) +
+        p(`You don't need to do anything to keep your release switch running. If you'd rather stop, cancel any time before that date in Settings → Manage subscription: your subscription then runs until ${esc(date)} and you won't be charged again.`) +
+        button(link, "Manage my subscription") +
+        p(`<span style="font-size:13px;color:#78716c">Changed your mind after renewing? You can get a full refund within ${PLAN.refundDays} days of the payment.</span>`),
+    ),
+    text: `Your yearly ${APP_NAME} subscription renews automatically on ${date}, at the yearly price on your last receipt (${PLAN.usd} or ${PLAN.eur} a year, plus any tax, unless we told you of a change). To stop, cancel before then in Settings → Manage subscription: ${link}\nFull refund within ${PLAN.refundDays} days of any payment.`,
+  };
+}
+
 export function contactAddedEmail(opts: { to: string; recipientName: string; ownerName: string; ownerEmail: string }): Email {
   return {
     kind: "contact_added",
@@ -255,9 +287,10 @@ export function contactAddedEmail(opts: { to: string; recipientName: string; own
         p(
           `${esc(opts.ownerName)} (${esc(opts.ownerEmail)}) has named you as a trusted contact on ${esc(APP_NAME)}. They are keeping a record of important information — like accounts and subscriptions — that should reach you if something happens to them.`,
         ) +
-        p(`<strong>You don't need to do anything now.</strong> If ${esc(opts.ownerName)} ever stops responding to regular check-ins, you'll receive an email from us with a private link. Please make sure emails from this address don't go to spam.`),
+        p(`<strong>You don't need to do anything now.</strong> If ${esc(opts.ownerName)} ever stops responding to regular check-ins, you'll receive an email from us with a private link. Please make sure emails from this address don't go to spam.`) +
+        contactNotice(opts.ownerName).html,
     ),
-    text: `Hi ${opts.recipientName},\n\n${opts.ownerName} (${opts.ownerEmail}) has named you as a trusted contact on ${APP_NAME}. You don't need to do anything now. If they ever stop responding to regular check-ins, you'll receive an email from us with a private link.`,
+    text: `Hi ${opts.recipientName},\n\n${opts.ownerName} (${opts.ownerEmail}) has named you as a trusted contact on ${APP_NAME}. You don't need to do anything now. If they ever stop responding to regular check-ins, you'll receive an email from us with a private link.${contactNotice(opts.ownerName).text}`,
   };
 }
 
@@ -282,9 +315,10 @@ export function claimInviteEmail(opts: { to: string; recipientName: string; owne
         button(opts.link, "Request access") +
         p(
           `<span style="font-size:13px;color:#78716c">When you request access, ${esc(opts.ownerName)} is notified and has ${opts.waitDays} days to respond. If they don't, the information is released to you and their other trusted contacts. This link is personal — please don't share it.</span>`,
-        ),
+        ) +
+        contactNotice(opts.ownerName).html,
     ),
-    text: `Hi ${opts.recipientName},\n\n${opts.ownerName} (${opts.ownerEmail}) has named you as a trusted contact on ${APP_NAME}. You don't need to do anything now — please keep this email.\n\nIf something ever happens to ${opts.ownerName}, request access here:\n${opts.link}\n\n${opts.ownerName} will be notified and has ${opts.waitDays} days to respond. If they don't, the information is released to you and their other trusted contacts. This link is personal — please don't share it.`,
+    text: `Hi ${opts.recipientName},\n\n${opts.ownerName} (${opts.ownerEmail}) has named you as a trusted contact on ${APP_NAME}. You don't need to do anything now — please keep this email.\n\nIf something ever happens to ${opts.ownerName}, request access here:\n${opts.link}\n\n${opts.ownerName} will be notified and has ${opts.waitDays} days to respond. If they don't, the information is released to you and their other trusted contacts. This link is personal — please don't share it.${contactNotice(opts.ownerName).text}`,
   };
 }
 
@@ -315,9 +349,10 @@ export function claimRejectedEmail(opts: { to: string; recipientName: string; ow
     html: layout(
       p(`Hi ${esc(opts.recipientName)},`) +
         p(`${esc(opts.ownerName)} confirmed they're OK, so your request for access was cancelled. Nothing has been shared.`) +
-        p(`Your personal link keeps working if you ever need it again.`),
+        p(`Your personal link keeps working if you ever need it again.`) +
+        contactNotice(opts.ownerName).html,
     ),
-    text: `Hi ${opts.recipientName},\n\n${opts.ownerName} confirmed they're OK, so your request for access was cancelled. Nothing has been shared. Your personal link keeps working if you ever need it again.`,
+    text: `Hi ${opts.recipientName},\n\n${opts.ownerName} confirmed they're OK, so your request for access was cancelled. Nothing has been shared. Your personal link keeps working if you ever need it again.${contactNotice(opts.ownerName).text}`,
   };
 }
 

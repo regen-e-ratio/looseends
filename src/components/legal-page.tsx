@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { APP_NAME, OPERATOR, SUPPORT_EMAIL } from "@/lib/config";
 import { Logo } from "./logo";
 
-export const LEGAL_UPDATED = "4 November 2026";
+export const LEGAL_UPDATED = "9 December 2026";
 
 /** "Loose Ends is run by …", from LEGAL_NAME / LEGAL_ADDRESS. */
 export function Operator() {

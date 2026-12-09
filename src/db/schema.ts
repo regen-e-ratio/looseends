@@ -59,6 +59,8 @@ export const users = pgTable("users", {
   billingCancelsAt: tz("billing_cancels_at"),
   /** Paddle's updated_at of the subscription state stored here. Older data (late webhooks) is ignored. */
   billingUpdatedAt: tz("billing_updated_at"),
+  /** The renewal date (billingPeriodEndsAt) the yearly renewal reminder was sent for: one reminder per renewal. */
+  renewalReminderFor: tz("renewal_reminder_for"),
 });
 
 export type BillingStatus = "none" | "active" | "trialing" | "past_due" | "paused" | "canceled";

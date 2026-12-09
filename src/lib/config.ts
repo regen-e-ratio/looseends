@@ -42,4 +42,6 @@ export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || "support@looseends.lif
 export const OPERATOR = {
   name: process.env.LEGAL_NAME || "",
   address: process.env.LEGAL_ADDRESS || "",
+  /** UK GDPR Article 27 representative, e.g. "Acme Rep Ltd, 1 High St, London, rep@acme.example". Shown in the privacy notice. */
+  ukRepresentative: process.env.UK_REPRESENTATIVE || "",
 };

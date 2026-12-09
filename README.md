@@ -66,6 +66,7 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
    - **Alerts:**
      - A new or returning error emails `ADMIN_EMAILS`, at most once an hour.
      - The daily job sends a digest: errors, job runs, email and payment problems, sign-ups, page speed. If the digest stops arriving, the job isn't running.
+   - **Renewal reminders** (`src/lib/renewals.ts`): the daily job emails each subscriber 30 days before their yearly renewal, once per renewal (`users.renewal_reminder_for`), skipping cancelled subscriptions. Required by California's automatic-renewal law and the UK's coming subscription rules, and promised in the terms.
    - **Back office:**
      - **Errors** page; **Logs** page with filters, one event, and one request's trace.
      - "Recent events" on each user.
