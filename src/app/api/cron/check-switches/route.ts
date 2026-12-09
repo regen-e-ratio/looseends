@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { runSwitchCheck } from "@/lib/switch";
 import { oauthHousekeeping } from "@/lib/oauth";
+import { pruneEvents, record } from "@/lib/log";
+import { sendDailyDigest } from "@/lib/alerts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -16,8 +18,33 @@ function authorized(req: Request): boolean {
 // Vercel Cron calls this daily (see vercel.json) with "Authorization: Bearer $CRON_SECRET".
 export async function GET(req: Request) {
   if (!authorized(req)) return Response.json({ error: "unauthorized" }, { status: 401 });
-  const summary = await runSwitchCheck();
-  await oauthHousekeeping().catch((err) => console.error("oauth housekeeping", err));
-  console.log("switch check", summary);
-  return Response.json(summary);
+  const started = performance.now();
+  const requestId = req.headers.get("x-vercel-id");
+  let summary: Awaited<ReturnType<typeof runSwitchCheck>>;
+  try {
+    summary = await runSwitchCheck();
+  } catch (err) {
+    await record({ level: "error", source: "cron", name: "cron.failed", error: err, durationMs: performance.now() - started, requestId });
+    throw err;
+  }
+  // Every run is recorded: the back office, the MCP server and the daily digest show the history.
+  const message = Object.entries(summary)
+    .filter(([, v]) => v !== 0)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(", ");
+  await record({ level: "info", source: "cron", name: "cron.run", message, durationMs: performance.now() - started, requestId, details: summary, group: false });
+
+  // Upkeep: each step is independent, and a failure is recorded without failing the run.
+  const step = async (name: string, fn: () => Promise<unknown>) => {
+    try {
+      return await fn();
+    } catch (err) {
+      await record({ level: "error", source: "cron", name: `cron.${name}_failed`, error: err, requestId });
+      return null;
+    }
+  };
+  await step("oauth_housekeeping", oauthHousekeeping);
+  const pruned = await step("prune_events", pruneEvents);
+  const digest = await step("digest", sendDailyDigest);
+  return Response.json({ ...summary, pruned, digest });
 }

@@ -3,6 +3,7 @@ import nodemailer from "nodemailer";
 import { APP_NAME, appUrl } from "./config";
 import { db, schema } from "@/db";
 import { encrypt } from "./crypto";
+import { log } from "./log";
 
 export type EmailKind =
   | "login"
@@ -12,7 +13,9 @@ export type EmailKind =
   | "contact_added"
   | "claim_invite"
   | "claim_pending"
-  | "claim_rejected";
+  | "claim_rejected"
+  | "error_alert"
+  | "daily_digest";
 
 export type Email = { kind: EmailKind; to: string; subject: string; html: string; text: string; replyTo?: string };
 
@@ -71,6 +74,8 @@ export async function sendEmail(input: Email): Promise<void> {
     await logEmail(email, provider, { status: provider === "console" ? "logged" : "sent", providerId });
   } catch (err) {
     await logEmail(email, provider, { status: "failed", error: err instanceof Error ? err.message : String(err) });
+    // Alert emails are left out so a broken provider can't feed the alerts that report it.
+    if (email.kind !== "error_alert") log({ level: "error", source: "email", name: "email.failed", error: err, details: { kind: email.kind, provider } });
     throw err;
   }
 }
@@ -313,5 +318,83 @@ export function claimRejectedEmail(opts: { to: string; recipientName: string; ow
         p(`Your personal link keeps working if you ever need it again.`),
     ),
     text: `Hi ${opts.recipientName},\n\n${opts.ownerName} confirmed they're OK, so your request for access was cancelled. Nothing has been shared. Your personal link keeps working if you ever need it again.`,
+  };
+}
+
+// ---------- back-office emails (to ADMIN_EMAILS only) ----------
+
+export type AlertGroup = { fingerprint: string; source: string; name: string; message: string | null; route: string | null; count: number; reopened: boolean };
+
+const small = (s: string) => `<span style="font-size:13px;color:#78716c">${s}</span>`;
+const mono = (s: string) => `<code style="font-size:13px;word-break:break-word">${esc(s)}</code>`;
+
+function groupList(groups: AlertGroup[]): string {
+  return `<ul style="padding-left:18px">${groups
+    .map(
+      (g) =>
+        `<li style="margin-bottom:10px"><a href="${esc(`${appUrl()}/admin/errors/${g.fingerprint}`)}" style="color:#0f766e">${esc(g.name)}</a>${g.reopened ? " (came back)" : ""} · ${esc(g.source)}${g.route ? ` · ${esc(g.route)}` : ""}<br>${mono(g.message ?? "(no message)")}<br>${small(`${g.count}×`)}</li>`,
+    )
+    .join("")}</ul>`;
+}
+
+export function errorAlertEmail(opts: { to: string; groups: AlertGroup[] }): Email {
+  const n = opts.groups.length;
+  const title = n === 1 ? "A new error" : `${n} new errors`;
+  return {
+    kind: "error_alert",
+    to: opts.to,
+    subject: `[${APP_NAME}] ${title}: ${opts.groups[0].name}`,
+    html: layout(
+      p(`<strong>${title}</strong> in ${esc(APP_NAME)}.`) +
+        groupList(opts.groups) +
+        button(`${appUrl()}/admin/errors`, "Open the errors page") +
+        p(small("At most one of these an hour; anything else shows up in the daily digest. Resolve or mute errors in the back office.")),
+    ),
+    text: `${title} in ${APP_NAME}:\n\n${opts.groups.map((g) => `- ${g.name}${g.reopened ? " (came back)" : ""}: ${g.message ?? ""}\n  ${appUrl()}/admin/errors/${g.fingerprint}`).join("\n")}\n`,
+  };
+}
+
+export type Digest = {
+  events: { error: number; warn: number };
+  newErrors: AlertGroup[];
+  topErrors: AlertGroup[];
+  openErrors: number;
+  cronRuns: { at: Date; ok: boolean; summary: string }[];
+  emailsFailed: number;
+  emailsSent: number;
+  paymentProblems: number;
+  signups: number;
+  clientVitals: { name: string; p75: number; n: number }[];
+};
+
+export function dailyDigestEmail(opts: { to: string; digest: Digest }): Email {
+  const d = opts.digest;
+  const problems = d.events.error > 0 || d.cronRuns.some((r) => !r.ok) || d.emailsFailed > 0 || d.paymentProblems > 0;
+  const row = (k: string, v: string) => `<tr><td style="padding:3px 12px 3px 0;color:#57534e">${esc(k)}</td><td style="padding:3px 0;font-weight:600">${v}</td></tr>`;
+  const runs = d.cronRuns.length
+    ? d.cronRuns.map((r) => `${r.ok ? "✅" : "❌"} ${esc(r.at.toISOString().slice(0, 16).replace("T", " "))} UTC: ${esc(r.summary)}`).join("<br>")
+    : "❌ none recorded in the last 24 hours";
+  return {
+    kind: "daily_digest",
+    to: opts.to,
+    subject: `[${APP_NAME}] Daily digest: ${problems ? "needs a look" : "all quiet"}`,
+    html: layout(
+      p(`<strong>The last 24 hours</strong>`) +
+        `<table cellpadding="0" cellspacing="0" style="font-size:14px">${[
+          row("Errors", String(d.events.error)),
+          row("Warnings", String(d.events.warn)),
+          row("Open error groups", String(d.openErrors)),
+          row("Emails sent / failed", `${d.emailsSent} / ${d.emailsFailed}`),
+          row("Payment webhook problems", String(d.paymentProblems)),
+          row("Sign-ups", String(d.signups)),
+          ...d.clientVitals.map((v) => row(`${v.name} (p75, ${v.n} visits)`, v.name === "CLS" ? v.p75.toFixed(3) : `${Math.round(v.p75)} ms`)),
+        ].join("")}</table>` +
+        p(`<strong>Daily job</strong><br>${runs}`) +
+        (d.newErrors.length ? p("<strong>New errors</strong>") + groupList(d.newErrors) : "") +
+        (d.topErrors.length ? p("<strong>Most frequent errors</strong>") + groupList(d.topErrors) : "") +
+        button(`${appUrl()}/admin/logs`, "Open the logs") +
+        p(small("If this email stops arriving, the daily job isn't running.")),
+    ),
+    text: `${APP_NAME}, last 24 hours: ${d.events.error} errors, ${d.events.warn} warnings, ${d.openErrors} open error groups, emails ${d.emailsSent} sent / ${d.emailsFailed} failed, ${d.paymentProblems} payment problems, ${d.signups} sign-ups.\nDaily job: ${d.cronRuns.length ? d.cronRuns.map((r) => `${r.ok ? "ok" : "FAILED"} ${r.summary}`).join("; ") : "none recorded"}\n${appUrl()}/admin/logs\n`,
   };
 }

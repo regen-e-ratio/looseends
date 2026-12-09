@@ -100,6 +100,29 @@ export const getCurrentUser = cache(async () => {
   return user;
 });
 
+/**
+ * The signed-in user's id from a Cookie header, without any side effect (no check-in). For error reports and
+ * telemetry, which must not count as the user being active.
+ */
+export async function userIdFromCookieHeader(cookieHeader: string | null | undefined): Promise<string | null> {
+  const token = cookieHeader
+    ?.split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(`${COOKIE}=`))
+    ?.slice(COOKIE.length + 1);
+  if (!token) return null;
+  try {
+    const [row] = await db
+      .select({ userId: sessions.userId })
+      .from(sessions)
+      .where(and(eq(sessions.tokenHash, hashToken(decodeURIComponent(token))), gt(sessions.expiresAt, new Date())))
+      .limit(1);
+    return row?.userId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");

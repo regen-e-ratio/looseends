@@ -3,6 +3,7 @@ import { AuthShell } from "@/components/auth-shell";
 import { SubmitButton } from "@/components/submit-button";
 import { Alert, LinkButton } from "@/components/ui";
 import { peekLoginToken } from "@/lib/auth";
+import { log } from "@/lib/log";
 
 export const metadata = { title: "Sign in" };
 
@@ -12,6 +13,7 @@ export default async function VerifyPage({ searchParams }: PageProps<"/auth/veri
   const { token, error } = await searchParams;
   const t = typeof token === "string" ? token : "";
   const email = t ? await peekLoginToken(t) : null;
+  if (t && !email && !error) log({ level: "warn", source: "auth", name: "auth.bad_link", message: "Sign-in link expired, used or unknown", route: "/auth/verify" });
 
   if (error || !email) {
     return (

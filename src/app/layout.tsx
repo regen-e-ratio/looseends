@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { APP_NAME } from "@/lib/config";
 import { Analytics } from "@/components/analytics";
+import { Telemetry } from "@/components/telemetry";
 
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-full flex-col">
         {children}
         <Analytics />
+        <Telemetry />
       </body>
     </html>
   );

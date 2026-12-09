@@ -15,6 +15,7 @@ import {
   sendEmail,
 } from "./email";
 import { LIMITS, allow, assertUserEmailAllowed } from "./rate-limit";
+import { log } from "./log";
 import { DAY, SLACK_MS, evaluateSwitch, isClaimPending, releaseDate, type SwitchAction } from "./switch-rules";
 
 export * from "./switch-rules";
@@ -96,7 +97,7 @@ async function deliverReminder(u: User): Promise<boolean> {
   try {
     await sendReminder(first ? { ...u, warningStartedAt: now } : u);
   } catch (err) {
-    console.error(`reminder to user ${u.id} failed`, err);
+    log({ level: "warn", source: "cron", name: "switch.reminder_failed", error: err, userId: u.id });
     return false;
   }
   await db
@@ -240,7 +241,7 @@ export async function sendMissingClaimInvites(owner: User): Promise<{ sent: numb
       await sendClaimInvite(owner, r);
       sent++;
     } catch (err) {
-      console.error(`claim invite to recipient ${r.id} failed`, err);
+      log({ level: "warn", source: "cron", name: "switch.claim_invite_failed", error: err, userId: owner.id, details: { recipientId: r.id } });
       failed++;
     }
   }
@@ -347,7 +348,7 @@ async function releaseToRecipients(u: User): Promise<{ sent: number; failed: num
       await db.update(recipients).set({ releasedAt: new Date() }).where(eq(recipients.id, r.id));
       sent++;
     } catch (err) {
-      console.error(`release email to recipient ${r.id} failed`, err);
+      log({ level: "warn", source: "cron", name: "switch.release_email_failed", error: err, userId: u.id, details: { recipientId: r.id } });
       failed++; // retried on a later run with a fresh token
     }
   }
@@ -467,17 +468,17 @@ export async function runSwitchCheck(now = new Date()) {
     for (const [i, c] of candidates.entries()) {
       if (Date.now() - startedAt > TIME_BUDGET_MS) {
         summary.deferred = candidates.length - i; // picked up by the next run
-        console.error(`switch check: time budget used, ${summary.deferred} users deferred`);
+        log({ level: "warn", source: "cron", name: "cron.deferred", message: `Time budget used: ${summary.deferred} users deferred to the next run` });
         break;
       }
       try {
         summary[await processUser(c, now)]++;
       } catch (err) {
-        console.error(`switch check failed for user ${c.id}`, err);
+        log({ level: "error", source: "cron", name: "switch.user_failed", error: err, userId: c.id });
         summary.error++;
       }
     }
-    await housekeeping().catch((e) => console.error("housekeeping failed", e));
+    await housekeeping().catch((e) => log({ level: "error", source: "cron", name: "cron.housekeeping_failed", error: e }));
     return { checked: candidates.length, ...summary };
   } finally {
     await releaseLease("switch-check");

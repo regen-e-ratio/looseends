@@ -215,6 +215,7 @@ try {
   assert.deepEqual(names, [
     "get_email", "get_funnel", "get_overview", "get_payment_event", "get_system_status", "get_user",
     "list_audit_log", "list_emails", "list_payment_events", "list_tables", "query_table", "search_users",
+    "list_error_groups", "get_error_group", "search_logs", "get_request_trace", "list_cron_runs",
   ].sort());
   for (const t of tools) {
     assert.equal(t.annotations?.readOnlyHint, true, `${t.name} is read-only`);
@@ -249,7 +250,9 @@ try {
   assert.doesNotMatch(mail.data.text, /token=[A-Za-z0-9_-]{20,}/);
   assert.equal((await call("list_emails", { since: "not a date" })).isError, true);
   await call("list_payment_events", { problemsOnly: true });
-  await call("get_funnel", { days: 7 });
+  const funnel = await call("get_funnel", { days: 7 });
+  const crypto = funnel.data.bySource.find((r) => r.source === "crypto");
+  assert.ok(crypto.addedAnItem >= 1 && crypto.addedAContact >= 1, "funnel counts items and contacts");
   const tables = await call("list_tables");
   assert.ok(tables.data.find((t) => t.table === "items").columns.find((c) => c.key === "payload").hidden === "encrypted");
   const itemRows = await call("query_table", { table: "items", column: "userId", equals: targetId });
@@ -260,6 +263,18 @@ try {
   const sys = await call("get_system_status");
   assert.equal(typeof sys.data.encryptionKeySet, "boolean");
   assert.ok(!JSON.stringify(sys.data).includes(process.env.ENCRYPTION_KEY));
+  const groups = await call("list_error_groups", { status: "all", limit: 5 });
+  assert.equal(typeof groups.data.total, "number");
+  if (groups.data.rows[0]) {
+    const g = await call("get_error_group", { fingerprint: groups.data.rows[0].fingerprint, samples: 2 });
+    assert.equal(g.data.group.fingerprint, groups.data.rows[0].fingerprint);
+  }
+  assert.equal((await call("get_error_group", { fingerprint: "0000000000000000" })).isError, true);
+  const logs = await call("search_logs", { name: "auth.", limit: 5, includeDetails: true });
+  assert.ok(Array.isArray(logs.data.rows));
+  assert.equal((await call("search_logs", { user: "nobody@example.com" })).isError, true);
+  await call("get_request_trace", { requestId: "no-such-request" });
+  assert.ok(Array.isArray((await call("list_cron_runs", { days: 3 })).data));
   const auditRows = await call("list_audit_log", { actionPrefix: "mcp.get_user" });
   assert.ok(auditRows.data.total >= 1);
 

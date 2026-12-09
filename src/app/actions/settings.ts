@@ -19,6 +19,7 @@ import type { FormState } from "./vault";
 import { assertUserEmailAllowed, RateLimited } from "@/lib/rate-limit";
 import { oneLineName } from "@/lib/validation";
 import { cancelSubscriptionNow } from "@/lib/billing";
+import { log } from "@/lib/log";
 
 const { users, recipients } = schema;
 
@@ -82,7 +83,7 @@ export async function sendTestReminderAction(): Promise<SwitchFormState> {
     await sendReminder(user, { test: true });
   } catch (err) {
     if (err instanceof RateLimited) return { error: err.message };
-    console.error(err);
+    log({ level: "warn", source: "email", name: "settings.test_reminder_failed", error: err, userId: user.id });
     return { error: "Sending failed. Check your email provider settings." };
   }
   return { ok: true };
@@ -110,7 +111,7 @@ export async function deleteAccountAction(_prev: FormState, formData: FormData):
     try {
       await cancelSubscriptionNow(user.billingSubscriptionId);
     } catch (err) {
-      console.error("cancel on delete", err);
+      log({ level: "error", source: "server", name: "billing.cancel_on_delete_failed", error: err, userId: user.id });
       return { error: "We couldn't cancel your subscription just now, so nothing was deleted. Please try again in a few minutes." };
     }
   }

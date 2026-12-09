@@ -1,4 +1,5 @@
 import "server-only";
+import { log } from "./log";
 import { buildOAuthProtectedResourceMetadata, type AuthMetadataOptions } from "@modelcontextprotocol/server";
 import { authorizationServerMetadata, mcpResource, OAuthProblem, SCOPES } from "./oauth";
 import { allow, clientKey } from "./rate-limit";
@@ -25,7 +26,7 @@ export function oauthErrorResponse(err: unknown): Response {
     const extra: Record<string, string> = err.status === 401 ? { "WWW-Authenticate": 'Basic realm="oauth"' } : {};
     return json({ error: err.error, error_description: err.description }, err.status, extra);
   }
-  console.error("oauth endpoint", err);
+  log({ level: "error", source: "auth", name: "oauth.error", error: err });
   return json({ error: "server_error", error_description: "Something went wrong." }, 500);
 }
 

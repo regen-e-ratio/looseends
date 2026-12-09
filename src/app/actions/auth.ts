@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { log } from "@/lib/log";
 import { consumeLoginToken, createLoginToken, endSession, normalizeEmail, startSession, startPage } from "@/lib/auth";
 import { appUrl } from "@/lib/config";
 import { loginEmail, sendEmail } from "@/lib/email";
@@ -55,7 +56,10 @@ function attributionFrom(formData: FormData) {
 export async function verifyLoginAction(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   const login = token ? await consumeLoginToken(token) : null;
-  if (!login) redirect("/auth/verify?error=expired");
+  if (!login) {
+    log({ level: "warn", source: "auth", name: "auth.bad_link", message: token ? "Sign-in link expired, used or unknown" : "Sign-in without a token", route: "/auth/verify", method: "POST" });
+    redirect("/auth/verify?error=expired");
+  }
   const { email, signupSource, signupCampaign, nextPath } = login;
 
   // Attribution is only recorded when the account is created, never overwritten on later sign-ins.

@@ -1,4 +1,5 @@
 import "server-only";
+import { log } from "./log";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { OAuthError, OAuthErrorCode, type AuthInfo } from "@modelcontextprotocol/server";
@@ -220,7 +221,7 @@ export async function findClient(clientId: string): Promise<OAuthClient | null> 
       .returning();
     return client;
   } catch (err) {
-    console.error("client metadata document", clientId, err);
+    log({ level: "warn", source: "auth", name: "oauth.client_metadata_failed", error: err, details: { clientId } });
     return cached ?? null;
   }
 }
@@ -297,6 +298,8 @@ export async function approve(user: User, req: AuthorizeRequest): Promise<{ url:
 // ---------- tokens ----------
 
 export async function revokeGrant(grantId: string, reason: string): Promise<void> {
+  // Reuse of a spent code or refresh token can mean a stolen token: worth an alert.
+  if (/reused/.test(reason)) log({ level: "error", source: "auth", name: "oauth.token_reuse", message: `Connection revoked: ${reason}`, details: { grantId } });
   await db
     .update(schema.oauthGrants)
     .set({ revokedAt: now(), revokedReason: reason })

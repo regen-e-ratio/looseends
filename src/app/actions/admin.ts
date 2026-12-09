@@ -265,3 +265,25 @@ export async function adminRevokeGrantAction(formData: FormData) {
   revalidatePath("/admin/ai");
   redirect("/admin/ai?disconnected=1");
 }
+
+/** Resolves, mutes or reopens an error group. A resolved error reopens by itself (and alerts) if it happens again. */
+export async function adminErrorStatusAction(formData: FormData) {
+  const admin = await requireAdmin();
+  const fingerprint = String(formData.get("fingerprint") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!/^[0-9a-f]{16}$/.test(fingerprint) || !["open", "resolved", "muted"].includes(status)) throw new Error("bad request");
+  const [g] = await db
+    .update(schema.errorGroups)
+    .set({
+      status: status as "open" | "resolved" | "muted",
+      statusChangedAt: new Date(),
+      statusChangedBy: admin.email,
+      // Reopening by hand counts as already known: no alert for it.
+      ...(status === "open" ? { notifiedAt: new Date() } : {}),
+    })
+    .where(eq(schema.errorGroups.fingerprint, fingerprint))
+    .returning();
+  if (g) await audit(admin, `errors.${status === "open" ? "reopen" : status === "resolved" ? "resolve" : "mute"}`, null, { fingerprint, name: g.name });
+  revalidatePath("/admin/errors");
+  redirect(`/admin/errors/${fingerprint}?status=${status}`);
+}

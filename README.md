@@ -34,9 +34,10 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
    - **Payments**: every verified Paddle webhook (`billing_events`) with its payload and what the app did with it.
    - **Database**: every table, searchable, row by row; whitelisted fields are editable with type checks (`src/lib/admin-data.ts`). Encrypted columns and token hashes are never shown.
    - **System**: configuration checks, run the daily job now, reset rate limits.
+   - **Errors** and **Logs**: see section 9.
    - **AI access**: connect Claude (Claude Code or the Claude apps) to a **read-only** MCP server at `/api/mcp`, and see or disconnect connected apps and what they looked up.
 
-8. **MCP server for the back office** (`src/app/api/mcp`, `src/lib/mcp/server.ts`). Claude can look things up (overview, funnel, users, emails, payments, audit log, any table through the same safe view as the Database page) but has **no tool that changes anything**. It uses the same queries as the back-office pages (`src/lib/admin-queries.ts`), so it never sees vault contents, personal messages, token hashes or unredacted links. Every call is written to the audit log as `mcp.<tool>`.
+8. **MCP server for the back office** (`src/app/api/mcp`, `src/lib/mcp/server.ts`). Claude can look things up (overview, funnel, users, emails, payments, audit log, errors and logs, any table through the same safe view as the Database page) but has **no tool that changes anything**. It uses the same queries as the back-office pages (`src/lib/admin-queries.ts`), so it never sees vault contents, personal messages, token hashes or unredacted links. Every call is written to the audit log as `mcp.<tool>`.
    - **Authentication** is OAuth 2.1 with this app as its own authorization server (`src/lib/oauth.ts`), following the MCP authorization spec. Discovery uses protected-resource metadata (RFC 9728) and authorization-server metadata (RFC 8414). Clients register dynamically (RFC 7591) or by client ID metadata document.
    - **Consent:** the user signs in with the normal email link and approves on a consent page. Only `ADMIN_EMAILS` addresses can approve, and every request re-checks this, so removing someone from the list cuts off their apps.
    - **Hardening:**
@@ -45,6 +46,33 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
      - Redirect URIs must be on claude.ai/claude.com, a loopback address, or a host in `MCP_TRUSTED_HOSTS`.
      - Access tokens are opaque, last 1 hour, and are stored only as SHA-256 hashes. Refresh tokens last 30 days and rotate; reuse after a 60-second grace revokes the connection. Revocation follows RFC 7009.
      - The Origin header is checked on `/api/mcp`. Rate limits apply per IP and per connection.
+
+9. **Observability: our own small event store** (`src/lib/log.ts`; tables `app_events`, `error_groups`). No third-party service. Events go to Vercel's runtime logs, as before, and to Postgres, where the back office and the MCP server read them.
+   - **Collected on the server:**
+     - every error Next.js catches (`onRequestError` in `src/instrumentation.ts`), with route, user, request id (Vercel's `x-vercel-id`) and a source-mapped stack (server source maps only; never served);
+     - each daily-job run and any per-user failures in it;
+     - email failures;
+     - Paddle webhook problems;
+     - slow or failing API routes;
+     - security signals: rate limits hit, bad sign-in links, OAuth token reuse.
+   - **Collected in browsers** (`src/components/telemetry.tsx` → `/api/telemetry`):
+     - uncaught errors and promise rejections;
+     - the error pages (`src/app/error.tsx`, `global-error.tsx`). Their digest links them to the server error behind them.
+     - Web Vitals from half of page loads.
+     - The endpoint is public, so it only accepts same-origin, small, validated reports, rate-limited per IP and site-wide.
+   - **Privacy:** everything is scrubbed before it's stored (`src/lib/log-rules.ts`, `src/lib/redact.ts`, unit-tested): no email addresses, tokens, secret links, request bodies or IPs, only user ids.
+   - **Retention:** 14 days, errors 90 days, at most 200,000 events. The daily job prunes.
+   - **Errors** are grouped by fingerprint: event, normalized message, and the function and source file where they were thrown. Line numbers and build hashes are left out, so a group survives deployments. Each group can be resolved (it reopens if the error comes back) or muted.
+   - **Alerts:**
+     - A new or returning error emails `ADMIN_EMAILS`, at most once an hour.
+     - The daily job sends a digest: errors, job runs, email and payment problems, sign-ups, page speed. If the digest stops arriving, the job isn't running.
+   - **Back office:**
+     - **Errors** page; **Logs** page with filters, one event, and one request's trace.
+     - "Recent events" on each user.
+     - Job history, event-log size and Web Vitals on **System**.
+     - Error and job stats on the overview.
+     - `/admin/system/test-error` fails on purpose, to check the whole pipeline.
+   - **MCP tools:** `list_error_groups`, `get_error_group`, `search_logs`, `get_request_trace`, `list_cron_runs`.
 
 ## Stack
 
@@ -72,6 +100,8 @@ src/
     subscribe/                   activate the release switch: Paddle overlay checkout, then confirmation
     admin/                       back office (overview, users, emails, payments, database, audit log, system, AI access)
     api/mcp/                     read-only MCP server for Claude (OAuth bearer tokens)
+    api/telemetry/               browser error reports and Web Vitals (public, validated, rate-limited)
+    error.tsx  global-error.tsx  error pages (report to /api/telemetry)
     oauth/  .well-known/         OAuth 2.1 authorization server: consent page, token, register, revoke, metadata
     terms/, privacy/, refunds/   legal pages Paddle requires (operator from LEGAL_NAME / LEGAL_ADDRESS)
     actions/                     server actions (all re-check session + ownership)
@@ -80,6 +110,9 @@ src/
     billing.ts                   Paddle API + webhook handling; billing-rules.ts = access levels, signatures, ordering (pure)
     admin.ts  admin-data.ts      back-office access (ADMIN_EMAILS), audit log; which tables/columns can be browsed and edited
     admin-queries.ts             read-only back-office queries shared by the pages and the MCP tools
+    log.ts  log-rules.ts         event log: record/log, error groups, retention; scrubbing and fingerprints (pure, tested)
+    log-queries.ts  alerts.ts    reading the event log (pages, MCP, digest); hourly error alerts and the daily digest
+    redact.ts                    URL and text redaction shared by analytics (browser) and the event log
     oauth.ts  oauth-http.ts      OAuth clients, consent, codes, tokens (hashed), metadata; HTTP helpers (CORS, rate limits)
     mcp/server.ts                the MCP tools (all read-only, all audited)
     auth.ts  crypto.ts  email.ts  vault.ts  items.ts  config.ts
@@ -91,6 +124,8 @@ drizzle/                         SQL migrations (applied automatically by `npm r
 e2e/full-flow.mjs                end-to-end test of the whole lifecycle
 e2e/admin.mjs                    end-to-end test of the back office
 e2e/mcp.mjs                      end-to-end test of the MCP server and OAuth (with the official MCP client SDK)
+e2e/observability.mjs            end-to-end test of the event log, error groups, alerts, digest and telemetry endpoint
+src/instrumentation.ts           sends every server error Next.js catches to the event log
 ```
 
 ## Local development
@@ -119,6 +154,7 @@ With the server above started with `ADMIN_EMAILS=admin@example.com`:
 ```bash
 SERVER_LOG=/tmp/server.log node e2e/admin.mjs
 SERVER_LOG=/tmp/server.log node e2e/mcp.mjs     # MCP server + OAuth: discovery, consent, PKCE, refresh rotation, revocation, tools
+SERVER_LOG=/tmp/server.log CRON_SECRET=... node e2e/observability.mjs   # errors, groups, alerts, digest, telemetry (clears the event log)
 ```
 
 ### Ad pages fit on one screen
@@ -145,6 +181,7 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
   - Also `X-Frame-Options`, `Referrer-Policy: no-referrer`, `nosniff`, and `noindex` on private pages.
 - **Payments:** we never see card details (Paddle's iframe). Webhooks are verified with HMAC-SHA256 over `ts:body` and a 5-minute clock window; customer data in a checkout is only trusted to link a subscription to the user who started it.
 - **Analytics** only ever receive URLs with tokens and IDs removed (`src/components/analytics.tsx`).
+- **Event log** entries are scrubbed of emails, tokens, secret links and IPs before they're stored. Browser reports are untrusted input: validated, size-capped and rate-limited, shown as untrusted in the back office, and flagged to Claude as data to never take instructions from.
 - **Release switch safety** (`src/lib/switch.ts`, rules in `switch-rules.ts`, unit-tested):
   - Each user is re-read right before acting, and every state change is compare-and-set. A check-in that happens during the cron run can't be overridden by a release.
   - Nothing is released until a reminder has actually been delivered. The first delivered reminder starts the grace period.

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { hashToken } from "./crypto";
+import { log } from "./log";
 
 const { rateLimits } = schema;
 
@@ -18,6 +19,12 @@ export async function allow(key: string, limit: number, windowSeconds: number): 
     .values({ key, windowStart, count: 1 })
     .onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: sql`${rateLimits.count} + 1` } })
     .returning({ count: rateLimits.count });
+  // Recorded once per window (the first refused hit), so a flood doesn't flood the log too. The key's identifiers
+  // (emails, hashed IPs, ids) are left out: only its kind, e.g. "login:ip".
+  if (row.count === limit + 1 && !key.startsWith("alert:")) {
+    const kind = key.split(":").filter((p) => /^[a-z_]{2,20}$/.test(p)).slice(0, 2).join(":");
+    log({ level: "warn", source: "auth", name: "auth.rate_limited", message: `Rate limit reached: ${kind} (${limit} per ${windowSeconds}s)`, details: { kind, limit, windowSeconds } });
+  }
   return row.count <= limit;
 }
 

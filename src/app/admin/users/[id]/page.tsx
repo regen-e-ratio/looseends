@@ -11,6 +11,8 @@ import { Alert, Card } from "@/components/ui";
 import { DataTable, Dl, Td } from "@/components/admin/table";
 import { BillingBadge, EmailStatusBadge, SwitchBadge } from "@/components/admin/badges";
 import { OpButton } from "@/components/admin/op-button";
+import { EventTable } from "@/components/admin/events";
+import { userEvents } from "@/lib/log-queries";
 import { DeleteUserForm } from "@/components/admin/delete-user-form";
 
 export const dynamic = "force-dynamic";
@@ -366,6 +368,17 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
           </DataTable>
         </Section>
       </div>
+
+      <Section
+        title="Recent events"
+        actions={
+          <Link href={`/admin/logs?user=${u.id}&hours=2160`} className="text-sm text-teal-700 hover:underline">
+            All events for this user →
+          </Link>
+        }
+      >
+        <EventTable rows={await userEvents(u.id, 15)} showUser={false} />
+      </Section>
 
       <Section title="Delete account">
         <p className="mb-4 text-sm text-stone-600">

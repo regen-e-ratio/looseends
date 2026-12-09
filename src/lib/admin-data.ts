@@ -158,6 +158,24 @@ export const TABLES: Record<string, TableConf> = {
     editable: [],
     deletable: false,
   },
+  app_events: {
+    table: schema.appEvents,
+    label: "Events",
+    description: "The event log: errors, warnings, daily-job runs, browser reports (see Logs). Read-only.",
+    pk: "id",
+    orderBy: "at",
+    editable: [],
+    deletable: false,
+  },
+  error_groups: {
+    table: schema.errorGroups,
+    label: "Error groups",
+    description: "One row per distinct error (see Errors, where they can be resolved or muted).",
+    pk: "fingerprint",
+    orderBy: "lastSeen",
+    editable: [],
+    deletable: false,
+  },
 };
 
 export function tableConf(name: string): TableConf | null {

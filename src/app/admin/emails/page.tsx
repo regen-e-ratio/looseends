@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, desc, eq, ilike, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt } from "@/lib/admin";
+import { EMAIL_KINDS } from "@/lib/admin-queries";
 import { Input, PageHeader, Select } from "@/components/ui";
 import { DataTable, Pager, SearchBar, Td, pageOf, str } from "@/components/admin/table";
 import { EmailStatusBadge } from "@/components/admin/badges";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const { emailLog, users } = schema;
 const PAGE = 50;
-const KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected"];
+const KINDS: readonly string[] = EMAIL_KINDS;
 
 export default async function AdminEmails({ searchParams }: PageProps<"/admin/emails">) {
   const sp = await searchParams;

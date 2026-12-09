@@ -3,6 +3,7 @@ import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt } from "@/lib/admin";
 import { listEmails, needsAttention, overviewStats, signupsBySource } from "@/lib/admin-queries";
+import { eventStats } from "@/lib/log-queries";
 import { Card, PageHeader } from "@/components/ui";
 import { DataTable, Td } from "@/components/admin/table";
 import { BillingBadge, EmailStatusBadge, SwitchBadge } from "@/components/admin/badges";
@@ -31,6 +32,9 @@ export default async function AdminOverview() {
   const { users: u, emails: e, payments: p } = await overviewStats();
   const recent = await db.select().from(schema.users).orderBy(desc(schema.users.createdAt)).limit(8);
   const attention = await needsAttention();
+  const ev = await eventStats();
+  // The job runs daily; more than 26 hours since the last successful run means it was missed.
+  const cronLate = !ev.lastCron || ev.lastCron.name !== "cron.run" || ev.lastCron.hoursAgo > 26;
   const failed = (await listEmails({ status: "failed", lastDays: 7, limit: 5, offset: 0 })).rows;
   const sources = (await signupsBySource(30)).map((s) => ({ source: s.source, n: s.users }));
 
@@ -51,6 +55,14 @@ export default async function AdminOverview() {
         <Stat label="Failed emails, 7 d" value={e.failedWeek} href="/admin/emails?status=failed" />
         <Stat label="Paddle events, 7 d" value={p.week} href="/admin/payments" />
         <Stat label="Paddle problems, 30 d" value={p.problems} href="/admin/payments?problems=1" />
+        <Stat label="Errors, 24 h" value={ev.errors24h} href="/admin/logs?level=error&hours=24" hint={`${ev.warnings24h} warnings`} />
+        <Stat label="Open error groups" value={ev.openGroups} href="/admin/errors" />
+        <Stat
+          label="Daily job"
+          value={!ev.lastCron ? "never ran" : cronLate ? (ev.lastCron.name === "cron.run" ? "late" : "failed") : "ok"}
+          href="/admin/logs?name=cron.&hours=336"
+          hint={ev.lastCron ? `last: ${fmt(ev.lastCron.at)}` : undefined}
+        />
       </section>
 
       <section>

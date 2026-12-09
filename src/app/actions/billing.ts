@@ -9,6 +9,7 @@ import { accessLevel, customerPortalUrl, syncCheckout } from "@/lib/billing";
 import { allow } from "@/lib/rate-limit";
 import { activateSwitch } from "@/lib/switch";
 import type { User } from "@/db/schema";
+import { log } from "@/lib/log";
 
 export type ConfirmResult = { status: "done"; next: string } | { status: "pending" } | { status: "error"; message: string };
 
@@ -28,7 +29,7 @@ export async function confirmCheckoutAction(transactionId: string): Promise<Conf
     if (result === "pending") return { status: "pending" };
   } catch (err) {
     // Paddle may not know the transaction for a moment; the webhook will catch up.
-    console.error("confirm checkout", err);
+    log({ level: "warn", source: "server", name: "billing.confirm_checkout_failed", error: err, userId: user.id });
     return { status: "pending" };
   }
   const saved = await db.query.users.findFirst({ where: eq(schema.users.id, user.id) });
@@ -54,7 +55,7 @@ export async function openBillingPortalAction() {
   try {
     url = await customerPortalUrl(user.billingCustomerId, user.billingSubscriptionId);
   } catch (err) {
-    console.error("billing portal", err);
+    log({ level: "error", source: "server", name: "billing.portal_failed", error: err, userId: user.id });
     redirect("/settings?billing=unavailable");
   }
   redirect(url);

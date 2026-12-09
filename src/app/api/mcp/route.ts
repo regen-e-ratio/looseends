@@ -3,6 +3,7 @@ import { buildMcpServer } from "@/lib/mcp/server";
 import { DEFAULT_SCOPE, mcpResource, protectedResourceMetadataUrl, verifyAccessToken, type McpPrincipal } from "@/lib/oauth";
 import { allow } from "@/lib/rate-limit";
 import { appUrl } from "@/lib/config";
+import { log, observed } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -13,7 +14,7 @@ export const maxDuration = 60;
  * protected resource metadata, which is how MCP clients discover where to sign in.
  */
 const handler = createMcpHandler((ctx) => buildMcpServer(ctx.authInfo), {
-  onerror: (err) => console.error("mcp", err),
+  onerror: (err) => log({ level: "error", source: "mcp", name: "mcp.error", error: err, route: "/api/mcp" }),
   maxRequestBodySize: 256 * 1024,
 });
 
@@ -37,6 +38,7 @@ async function serve(request: Request): Promise<Response> {
   return handler.fetch(request, { authInfo: auth });
 }
 
-export const POST = serve;
-export const GET = serve;
-export const DELETE = serve;
+const observedServe = observed("mcp", serve, { slowMs: 10_000 });
+export const POST = observedServe;
+export const GET = observedServe;
+export const DELETE = observedServe;

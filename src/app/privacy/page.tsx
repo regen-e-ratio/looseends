@@ -46,6 +46,11 @@ export default function PrivacyPage() {
           <strong>Usage statistics:</strong> anonymous page-view counts, without cookies. Private links are removed from what we
           measure.
         </li>
+        <li>
+          <strong>Diagnostics:</strong> when something goes wrong, a record of the error (the page, what failed, and which account
+          was signed in), plus page-speed measurements. Email addresses, private links and IP addresses are removed first. We keep
+          this on our own database, not with a third party.
+        </li>
       </ul>
 
       <h2>Why we use it</h2>
@@ -86,7 +91,7 @@ export default function PrivacyPage() {
       <p>
         We keep your data while you have an account. When you delete your account, your vault, contacts and account data are
         deleted immediately, and disappear from database backups within 30 days. Sign-in links and abuse counters are deleted
-        within a few days, and copies of the emails we sent after 180 days. Paddle keeps payment records for as long as tax law requires.
+        within a few days, diagnostics after 14 days (error records after 90), and copies of the emails we sent after 180 days. Paddle keeps payment records for as long as tax law requires.
       </p>
 
       <h2>Cookies</h2>

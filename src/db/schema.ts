@@ -289,3 +289,75 @@ export const oauthTokens = pgTable(
 
 export type OAuthClient = typeof oauthClients.$inferSelect;
 export type OAuthGrant = typeof oauthGrants.$inferSelect;
+
+// ---------- Observability (src/lib/log.ts): our own small event store, read by the back office and the MCP server ----------
+
+export type EventLevel = "debug" | "info" | "warn" | "error";
+/** Where an event came from: server = request handling, client = browsers (untrusted), the rest = subsystems. */
+export type EventSource = "server" | "client" | "cron" | "webhook" | "email" | "auth" | "mcp";
+
+/**
+ * Errors, warnings and notable events. Kept 14 days (errors 90). Never holds request bodies, tokens, vault data or
+ * email addresses: everything goes through the scrubber in src/lib/log.ts first.
+ */
+export const appEvents = pgTable(
+  "app_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: tz("at").notNull().defaultNow(),
+    level: text("level").$type<EventLevel>().notNull(),
+    source: text("source").$type<EventSource>().notNull(),
+    /** Dotted event name, e.g. request.error, client.error, cron.run, email.failed, auth.rate_limited, web_vital. */
+    name: text("name").notNull(),
+    message: text("message"),
+    /** Groups identical errors (error_groups). */
+    fingerprint: text("fingerprint"),
+    /** Vercel's request id (x-vercel-id): every event of one request shares it. */
+    requestId: text("request_id"),
+    /** Next.js error digest: the same value appears on the error page the browser saw. */
+    digest: text("digest"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    route: text("route"),
+    method: text("method"),
+    status: integer("status"),
+    durationMs: integer("duration_ms"),
+    /** Short git commit of the deployment. */
+    release: text("release"),
+    details: jsonb("details").$type<Record<string, unknown>>(),
+  },
+  (t) => [
+    index("app_events_at_idx").on(t.at),
+    index("app_events_level_at_idx").on(t.level, t.at),
+    index("app_events_name_at_idx").on(t.name, t.at),
+    index("app_events_fingerprint_idx").on(t.fingerprint),
+    index("app_events_request_idx").on(t.requestId),
+    index("app_events_digest_idx").on(t.digest),
+    index("app_events_user_idx").on(t.userId),
+  ],
+);
+
+/** One row per distinct error. A new or returning one triggers an alert email (at most hourly). */
+export const errorGroups = pgTable(
+  "error_groups",
+  {
+    fingerprint: text("fingerprint").primaryKey(),
+    source: text("source").$type<EventSource>().notNull(),
+    name: text("name").notNull(),
+    message: text("message"),
+    route: text("route"),
+    firstSeen: tz("first_seen").notNull().defaultNow(),
+    lastSeen: tz("last_seen").notNull().defaultNow(),
+    count: integer("count").notNull().default(1),
+    lastRelease: text("last_release"),
+    /** open → resolved (reopens if it happens again) or muted (stays quiet). */
+    status: text("status").$type<"open" | "resolved" | "muted">().notNull().default("open"),
+    statusChangedAt: tz("status_changed_at"),
+    statusChangedBy: text("status_changed_by"),
+    /** Set when admins were emailed about it; cleared when it reopens. */
+    notifiedAt: tz("notified_at"),
+  },
+  (t) => [index("error_groups_last_seen_idx").on(t.lastSeen)],
+);
+
+export type AppEvent = typeof appEvents.$inferSelect;
+export type ErrorGroup = typeof errorGroups.$inferSelect;

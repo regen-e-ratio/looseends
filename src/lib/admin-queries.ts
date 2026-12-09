@@ -21,6 +21,11 @@ export const like = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 const ago = (days: number) => sql.raw(`now() - interval '${Math.max(0, Math.floor(days))} days'`);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v: string) => UUID.test(v);
+/** A query asked for something that doesn't exist or isn't allowed (the caller's mistake, not a bug). */
+export class QueryInputError extends Error {}
+
+/** A fully qualified column reference for correlated subqueries in select lists (fixed identifiers only). */
+export const outer = (table: string, column: string) => sql.raw(`"${table}"."${column}"`);
 
 export const USER_FILTERS = {
   onboarded: { label: "Finished setup", where: isNotNull(users.onboardedAt) },
@@ -38,7 +43,7 @@ export const USER_FILTERS = {
   },
 } satisfies Record<string, { label: string; where: SQL }>;
 export type UserFilter = keyof typeof USER_FILTERS;
-export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected"] as const;
+export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest"] as const;
 
 // ---------- overview ----------
 
@@ -94,8 +99,10 @@ export async function signupsBySource(days = 30) {
 
 /** Sign-up funnel for accounts created in the last `days`, overall and per landing page. */
 export async function funnel(days = 30) {
-  const hasItem = sql`exists (select 1 from ${items} where ${items.userId} = ${users.id})`;
-  const hasContact = sql`exists (select 1 from ${recipients} where ${recipients.userId} = ${users.id})`;
+  // Drizzle leaves column names unqualified in a single-table select list, so the outer users.id is written out
+  // (otherwise "id" would resolve to the subquery's own table).
+  const hasItem = sql`exists (select 1 from ${items} where ${items.userId} = ${outer("users", "id")})`;
+  const hasContact = sql`exists (select 1 from ${recipients} where ${recipients.userId} = ${outer("users", "id")})`;
   return db
     .select({
       source: sql<string>`coalesce(${users.signupSource}, 'direct')`,
@@ -401,8 +408,8 @@ export async function queryTable(opts: { table: string; column?: string; equals?
   const conds: SQL[] = [];
   if (opts.search) conds.push(sql`${conf.table}::text ilike ${like(opts.search)}`);
   if (opts.column) {
-    if (!Object.hasOwn(byKey, opts.column)) throw new Error(`Unknown column "${opts.column}". Columns: ${cols.map(([k]) => k).join(", ")}`);
-    if (conf.encrypted?.includes(opts.column) || conf.secret?.includes(opts.column)) throw new Error(`"${opts.column}" can't be filtered on.`);
+    if (!Object.hasOwn(byKey, opts.column)) throw new QueryInputError(`Unknown column "${opts.column}". Columns: ${cols.map(([k]) => k).join(", ")}`);
+    if (conf.encrypted?.includes(opts.column) || conf.secret?.includes(opts.column)) throw new QueryInputError(`"${opts.column}" can't be filtered on.`);
     conds.push(sql`${byKey[opts.column]}::text = ${opts.equals ?? ""}`);
   }
   const where = conds.length ? and(...conds) : undefined;

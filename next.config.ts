@@ -33,6 +33,9 @@ function csp(frameAncestors: string, paddle = false): string {
 }
 
 const nextConfig: NextConfig = {
+  // Server-side source maps (never served to browsers), applied to stack traces at runtime (instrumentation.ts), so
+  // errors in the event log point to our source files and functions instead of minified chunks.
+  experimental: { serverSourceMaps: true },
   turbopack: {
     rules: {
       "*.css": {

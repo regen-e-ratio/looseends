@@ -117,8 +117,14 @@ The sandbox is a separate Paddle account where nothing is real: test cards, no m
 2. Sign in to the site normally with that address. A dark **Back office** button appears in the header; it opens `https://www.looseends.life/admin`. For everyone else that address is a "page not found".
 3. *(Optional)* To see live delivery status (delivered, bounced…) on an email's page, the `RESEND_API_KEY` must have **Full access** (Resend → API Keys). A "Sending access" key still sends email; the back office then just says the status is unavailable.
 
+### Errors, logs and alerts (nothing to set up)
+The app keeps its own event log; there is no service to sign up for.
+- **Alerts:** the addresses in `ADMIN_EMAILS` get an email when a new error appears (at most one an hour), plus a **daily digest** after the daily job. If the digest stops arriving, the daily job isn't running: check Vercel → **Settings → Cron Jobs**.
+- **Where to look:** Back office → **Errors** (each distinct error, with Resolve and Mute buttons) and **Logs** (everything, with filters).
+- **Check it once on the live site:** Back office → **System** → "open a page that fails on purpose". You should see an error page, then the error under **Errors**, then an alert email.
+
 ## Step 9: (Optional) Let Claude read the back office
-Claude can look things up in the back office for you, such as "who signed up this week and from which ad?" or "why didn't this user get their reminder?". It is **read-only**: it can't change, send or delete anything, and it never sees vault contents. Nothing to configure in Vercel; you only need Step 8.
+Claude can look things up in the back office for you, such as "who signed up this week and from which ad?", "why didn't this user get their reminder?" or "what broke after yesterday's deploy?". It is **read-only**: it can't change, send or delete anything, and it never sees vault contents. Nothing to configure in Vercel; you only need Step 8.
 
 - **Claude Code:** run this once in a terminal:
   ```bash
