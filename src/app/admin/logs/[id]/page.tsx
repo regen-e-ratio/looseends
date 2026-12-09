@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { isUuid } from "@/lib/admin-queries";
 import { eventDetail } from "@/lib/log-queries";
 import { Alert, Card } from "@/components/ui";
@@ -10,6 +10,7 @@ import { Json, LevelBadge, requestHref } from "@/components/admin/events";
 export const dynamic = "force-dynamic";
 
 export default async function AdminLogEvent({ params }: PageProps<"/admin/logs/[id]">) {
+  await requireAdmin();
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const e = await eventDetail(id);

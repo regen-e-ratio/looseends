@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { desc, ilike, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { Input, PageHeader } from "@/components/ui";
 import { DataTable, Pager, SearchBar, Td, pageOf, str } from "@/components/admin/table";
 
@@ -11,6 +11,7 @@ const { adminAudit } = schema;
 const PAGE = 50;
 
 export default async function AdminAuditPage({ searchParams }: PageProps<"/admin/audit">) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = str(sp.q);
   const page = pageOf(sp.page);

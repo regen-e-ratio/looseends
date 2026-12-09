@@ -1,6 +1,6 @@
 import { desc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { adminEmails, fmt } from "@/lib/admin";
+import { adminEmails, fmt, requireAdmin } from "@/lib/admin";
 import { checkoutSettings, webhookSecret } from "@/lib/billing";
 import { appUrl } from "@/lib/config";
 import { emailProvider } from "@/lib/email";
@@ -21,6 +21,7 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 }
 
 export default async function AdminSystem({ searchParams }: PageProps<"/admin/system">) {
+  await requireAdmin();
   const sp = await searchParams;
   const provider = emailProvider();
   const payments = checkoutSettings()?.environment ?? "off";

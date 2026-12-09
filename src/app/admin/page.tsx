@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { listEmails, needsAttention, overviewStats, signupsBySource } from "@/lib/admin-queries";
 import { eventStats } from "@/lib/log-queries";
 import { marketingSummary } from "@/lib/marketing";
@@ -31,6 +31,7 @@ function Stat({ label, value, href, hint }: { label: string; value: number | str
 }
 
 export default async function AdminOverview() {
+  await requireAdmin();
   const { users: u, emails: e, payments: p } = await overviewStats();
   const recent = await db.select().from(schema.users).orderBy(desc(schema.users.createdAt)).limit(8);
   const attention = await needsAttention();

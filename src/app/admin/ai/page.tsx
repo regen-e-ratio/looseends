@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { desc, eq, ilike } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { mcpResource, SCOPES } from "@/lib/oauth";
 import { adminRevokeGrantAction } from "@/app/actions/admin";
 import { Alert, Badge, Card, PageHeader } from "@/components/ui";
@@ -17,6 +17,7 @@ function Code({ children }: { children: string }) {
 }
 
 export default async function AdminAi({ searchParams }: PageProps<"/admin/ai">) {
+  await requireAdmin();
   const sp = await searchParams;
   const url = mcpResource();
   const grants = await db

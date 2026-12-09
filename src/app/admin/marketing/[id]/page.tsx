@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addAdAction, addSpendAction, adOpAction, deleteSpendAction } from "@/app/actions/marketing";
 import { getAudience } from "@/marketing";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { isUuid } from "@/lib/admin-queries";
 import { checkoutSettings } from "@/lib/billing";
 import { appUrl, PLAN } from "@/lib/config";
@@ -24,6 +24,7 @@ const H2 = ({ children, hint }: { children: React.ReactNode; hint?: React.ReactN
 );
 
 export default async function CampaignPage({ params, searchParams }: PageProps<"/admin/marketing/[id]">) {
+  await requireAdmin();
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const sp = await searchParams;

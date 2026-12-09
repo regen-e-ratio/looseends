@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { ITEM_KINDS } from "@/lib/items";
 import { accessLevel } from "@/lib/billing-rules";
 import { nextCheckInDue, releaseDate } from "@/lib/switch-rules";
@@ -53,6 +53,7 @@ function Section({ title, children, actions }: { title: string; children: React.
 }
 
 export default async function AdminUser({ params, searchParams }: PageProps<"/admin/users/[id]">) {
+  await requireAdmin();
   const { id } = await params;
   const sp = await searchParams;
   if (!UUID.test(id)) notFound();

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, desc, eq, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { checkoutSettings } from "@/lib/billing";
 import { Alert, Input, PageHeader } from "@/components/ui";
 import { DataTable, Pager, SearchBar, Td, pageOf, str } from "@/components/admin/table";
@@ -12,6 +12,7 @@ const { billingEvents, users } = schema;
 const PAGE = 50;
 
 export default async function AdminPayments({ searchParams }: PageProps<"/admin/payments">) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = str(sp.q);
   const problems = str(sp.problems);

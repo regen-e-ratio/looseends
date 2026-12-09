@@ -97,6 +97,25 @@ try {
   await page.getByText("Needs attention").waitFor();
   await shot("01-overview");
 
+  step("a navigation request can't skip the admin check (it renders the page without its layout)");
+  let nav = null;
+  const onRequest = (r) => {
+    const h = r.headers();
+    if (r.url().includes("/admin/users") && h["next-router-state-tree"] && !h["next-router-prefetch"]) nav ??= { url: r.url(), headers: h };
+  };
+  page.on("request", onRequest);
+  await page.locator('a[href="/admin/users"]').first().click();
+  await page.waitForURL(/\/admin\/users/);
+  await page.getByText(target).first().waitFor();
+  page.off("request", onRequest);
+  assert.ok(nav, "no navigation request captured");
+  const navHeaders = Object.fromEntries(Object.entries(nav.headers).filter(([k]) => ["rsc", "next-router-state-tree", "next-url"].includes(k)));
+  const userCookie = (await userCtx.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  for (const [who, cookie] of [["a visitor", ""], ["an ordinary user", userCookie]]) {
+    const body = await (await fetch(nav.url, { headers: { ...navHeaders, cookie }, redirect: "manual" })).text();
+    assert.ok(!body.includes(target), `${who} could read the users list through a navigation request`);
+  }
+
   step("sent emails are logged, encrypted, with their secret links redacted");
   const [mail] = await sql`select * from email_log where "to" = ${target} and kind = 'login' order by created_at desc limit 1`;
   assert.ok(mail, "login email logged");

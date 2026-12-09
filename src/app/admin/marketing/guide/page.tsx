@@ -6,6 +6,7 @@ import { appUrl } from "@/lib/config";
 import { RULES, formatMoney, trackingLink } from "@/lib/marketing-rules";
 import { Alert, Card, LinkButton, PageHeader } from "@/components/ui";
 import { DataTable, Td } from "@/components/admin/table";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,8 @@ const STEPS = [
   ["finish", "Finish and write down what you learned"],
 ] as const;
 
-export default function MarketingGuide() {
+export default async function MarketingGuide() {
+  await requireAdmin();
   const investors = getAudience("investors");
   const payments = checkoutSettings()?.environment;
   const example = trackingLink(appUrl(), { audience: "investors", variant: "b", source: "reddit", campaign: "2026-12-investors-test", content: "reddit-b-personalfinance" });

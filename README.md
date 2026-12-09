@@ -189,6 +189,7 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
 - **Encryption at rest:** item contents and personal messages use AES-256-GCM, with the key derived from `ENCRYPTION_KEY`. Contacts' names and emails are not encrypted, because they're needed to send email.
 - **Tokens:** login, session, check-in, claim and access tokens are random 256-bit values. Only their SHA-256 hashes are stored; the check-in token is stored encrypted, so reminders can be re-sent.
 - **Authorization:** every server action checks the session, and every query is limited to the signed-in user's rows. Next.js checks the Origin header on server actions, which protects against CSRF.
+- **Back office:** every page and action calls `requireAdmin()` itself. The admin layout's check alone isn't enough, because a client-side navigation request renders a page without its layout; `scripts/check-admin-guard.mjs` (in `npm run test:unit`) and `e2e/admin.mjs` check this.
 - **Rate limits** (`src/lib/rate-limit.ts`, a Postgres `rate_limits` table):
   - Sign-in emails: per address, per client IP, and a site-wide limit.
   - Emails a user can trigger (contact notifications, claim links, resends, test reminders): a daily cap.

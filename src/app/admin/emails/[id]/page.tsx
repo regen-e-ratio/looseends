@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { decryptNullable } from "@/lib/crypto";
 import { resendDeliveryStatus } from "@/lib/email";
 import { Card } from "@/components/ui";
@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function AdminEmail({ params }: PageProps<"/admin/emails/[id]">) {
+  await requireAdmin();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const m = await db.query.emailLog.findFirst({ where: eq(schema.emailLog.id, id) });

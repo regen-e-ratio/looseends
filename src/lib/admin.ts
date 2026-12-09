@@ -16,7 +16,12 @@ export function isAdmin(user: Pick<User, "email"> | null): boolean {
   return !!user && adminEmails().includes(normalizeEmail(user.email));
 }
 
-/** The signed-in operator. Anyone else gets a plain 404, so the back office doesn't reveal that it exists. */
+/**
+ * The signed-in operator. Anyone else gets a plain 404, so the back office doesn't reveal that it exists.
+ * Every back-office page (and action) must call this itself: the admin layout's check is not enough, because a
+ * client-side navigation request renders only the page segment, without the layout (Next.js "partial rendering").
+ * scripts/check-admin-guard.mjs (part of `npm run test:unit`) fails when a page forgets.
+ */
 export async function requireAdmin(): Promise<User> {
   const user = await getCurrentUser();
   if (!user || !isAdmin(user)) notFound();

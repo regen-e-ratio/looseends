@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { errorGroupDetail } from "@/lib/log-queries";
 import { adminErrorStatusAction } from "@/app/actions/admin";
 import { Alert, Card } from "@/components/ui";
@@ -11,6 +11,7 @@ import { EventTable, GroupStatusBadge } from "@/components/admin/events";
 export const dynamic = "force-dynamic";
 
 export default async function AdminErrorGroup({ params, searchParams }: PageProps<"/admin/errors/[fingerprint]">) {
+  await requireAdmin();
   const { fingerprint } = await params;
   if (!/^[0-9a-f]{16}$/.test(fingerprint)) notFound();
   const changed = (await searchParams).status;

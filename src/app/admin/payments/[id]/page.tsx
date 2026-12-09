@@ -2,13 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { Card } from "@/components/ui";
 import { Dl } from "@/components/admin/table";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPaymentEvent({ params }: PageProps<"/admin/payments/[id]">) {
+  await requireAdmin();
   const id = decodeURIComponent((await params).id);
   const e = await db.query.billingEvents.findFirst({ where: eq(schema.billingEvents.id, id) });
   if (!e) notFound();

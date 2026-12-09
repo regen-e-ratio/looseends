@@ -4,10 +4,12 @@ import { formatMoney, pct } from "@/lib/marketing-rules";
 import { Alert, Card, LinkButton, PageHeader } from "@/components/ui";
 import { DataTable, Td } from "@/components/admin/table";
 import { AdviceText, StateBadge } from "@/components/admin/marketing";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminMarketing({ searchParams }: PageProps<"/admin/marketing">) {
+  await requireAdmin();
   const deleted = (await searchParams).deleted;
   const [list, unknown, visits] = await Promise.all([listCampaigns(), unknownCampaignKeys(), landingVisitTotals(30)]);
   return (

@@ -7,10 +7,12 @@ import { findCampaign } from "@/lib/marketing";
 import { Card, PageHeader } from "@/components/ui";
 import { CampaignForm } from "@/components/admin/marketing-forms";
 import { OpButton } from "@/components/admin/op-button";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditCampaign({ params }: PageProps<"/admin/marketing/[id]/edit">) {
+  await requireAdmin();
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const c = await findCampaign(id);

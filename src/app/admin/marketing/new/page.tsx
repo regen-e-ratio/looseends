@@ -4,10 +4,12 @@ import { AUDIENCES } from "@/marketing";
 import { suggestCampaignKey } from "@/lib/marketing-rules";
 import { Card, PageHeader } from "@/components/ui";
 import { CampaignForm } from "@/components/admin/marketing-forms";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
-export default function NewCampaign() {
+export default async function NewCampaign() {
+  await requireAdmin();
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const in28 = new Date(now.getTime() + 27 * 86_400_000).toISOString().slice(0, 10);

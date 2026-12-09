@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { GROUP_STATUSES, SOURCES, listErrorGroups } from "@/lib/log-queries";
 import type { EventSource } from "@/db/schema";
 import { Input, PageHeader, Select } from "@/components/ui";
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const PAGE = 50;
 
 export default async function AdminErrors({ searchParams }: PageProps<"/admin/errors">) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = str(sp.q);
   const statusParam = str(sp.status) ?? "open";

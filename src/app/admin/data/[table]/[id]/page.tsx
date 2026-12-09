@@ -7,10 +7,12 @@ import { adminDeleteRowAction } from "@/app/actions/admin";
 import { Alert, Card } from "@/components/ui";
 import { OpButton } from "@/components/admin/op-button";
 import { RowEditor, type EditField } from "@/components/admin/row-editor";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminRow({ params }: PageProps<"/admin/data/[table]/[id]">) {
+  await requireAdmin();
   const { table: name, id: rawId } = await params;
   const conf = tableConf(name);
   if (!conf || !conf.pk) notFound();

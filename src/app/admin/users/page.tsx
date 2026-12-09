@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { fmt } from "@/lib/admin";
+import { fmt, requireAdmin } from "@/lib/admin";
 import { USER_FILTERS, searchUsers, type UserFilter } from "@/lib/admin-queries";
 import { Alert, Input, PageHeader, Select } from "@/components/ui";
 import { DataTable, Pager, SearchBar, Td, pageOf, str } from "@/components/admin/table";
@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 const PAGE = 50;
 
 export default async function AdminUsers({ searchParams }: PageProps<"/admin/users">) {
+  await requireAdmin();
   const sp = await searchParams;
   const q = str(sp.q);
   const filter = str(sp.filter);

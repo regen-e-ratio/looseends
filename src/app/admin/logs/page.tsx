@@ -5,6 +5,7 @@ import type { EventLevel, EventSource } from "@/db/schema";
 import { Alert, Input, PageHeader, Select } from "@/components/ui";
 import { Pager, SearchBar, pageOf, str } from "@/components/admin/table";
 import { EventTable } from "@/components/admin/events";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ const PAGE = 50;
 const PERIODS = { "1": "Last hour", "24": "Last 24 hours", "168": "Last 7 days", "336": "Last 14 days", "2160": "Last 90 days" } as const;
 
 export default async function AdminLogs({ searchParams }: PageProps<"/admin/logs">) {
+  await requireAdmin();
   const sp = await searchParams;
   const level = str(sp.level);
   const source = str(sp.source);

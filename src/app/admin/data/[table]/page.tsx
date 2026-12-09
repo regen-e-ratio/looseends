@@ -5,12 +5,14 @@ import { db } from "@/db";
 import { columnsOf, display, tableConf } from "@/lib/admin-data";
 import { Alert, Input, PageHeader, Select } from "@/components/ui";
 import { DataTable, Pager, SearchBar, Td, pageOf, str } from "@/components/admin/table";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
 const PAGE = 50;
 
 export default async function AdminTable({ params, searchParams }: PageProps<"/admin/data/[table]">) {
+  await requireAdmin();
   const { table: name } = await params;
   const conf = tableConf(name);
   if (!conf) notFound();

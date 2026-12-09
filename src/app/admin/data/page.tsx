@@ -3,10 +3,12 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { TABLES } from "@/lib/admin-data";
 import { Card, PageHeader } from "@/components/ui";
+import { requireAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminData() {
+  await requireAdmin();
   const counts = await Promise.all(
     Object.values(TABLES).map(async (t) => (await db.select({ n: sql<number>`count(*)::int` }).from(t.table))[0].n),
   );
