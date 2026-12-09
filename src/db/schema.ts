@@ -1,5 +1,6 @@
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
@@ -7,6 +8,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -361,3 +363,96 @@ export const errorGroups = pgTable(
 
 export type AppEvent = typeof appEvents.$inferSelect;
 export type ErrorGroup = typeof errorGroups.$inferSelect;
+
+// ---------- marketing ----------
+
+/**
+ * An ad campaign, registered in the back office (Marketing). Its utm_campaign value ties visits and sign-ups to it:
+ * every ad link carries it. Spend is entered by hand from the ad platforms' dashboards.
+ */
+export const campaigns = pgTable("campaigns", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  /** The utm_campaign value in every ad link, e.g. "2026-12-investors-test". Lowercase letters, digits, - _ . */
+  utmCampaign: text("utm_campaign").notNull().unique(),
+  /** Landing page audience the ads point to (src/marketing/ads), e.g. "investors". */
+  audience: text("audience").notNull(),
+  startsOn: date("starts_on", { mode: "string" }).notNull(),
+  /** Inclusive. Null = open-ended. */
+  endsOn: date("ends_on", { mode: "string" }),
+  budgetCents: integer("budget_cents").notNull().default(0),
+  currency: text("currency").notNull().default("USD"),
+  notes: text("notes"),
+  createdAt: tz("created_at").notNull().defaultNow(),
+  createdBy: text("created_by"),
+});
+
+/** One ad (or placement) of a campaign: its own utm_content value, platform and landing design. */
+export const campaignAds = pgTable(
+  "campaign_ads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    /** utm_source: the platform, e.g. reddit, google, meta, or a newsletter's name. */
+    source: text("source").notNull(),
+    /** utm_content: unique within the campaign, e.g. "reddit-b-personalfinance". */
+    content: text("content").notNull(),
+    /** Landing page design (variant id), e.g. "b". */
+    variant: text("variant").notNull(),
+    /** Free text: targeting, headline, where it runs. */
+    label: text("label"),
+    paused: boolean("paused").notNull().default(false),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("campaign_ads_content_idx").on(t.campaignId, t.content)],
+);
+
+/** Money spent, entered by hand (usually weekly, per ad or per platform). */
+export const campaignSpend = pgTable(
+  "campaign_spend",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    /** The ad it was spent on, or null when only the platform total is known. */
+    adId: uuid("ad_id").references(() => campaignAds.id, { onDelete: "set null" }),
+    /** Platform (utm_source); copied from the ad when there is one. */
+    source: text("source").notNull(),
+    /** Last day of the period the amount covers. */
+    spentOn: date("spent_on", { mode: "string" }).notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    note: text("note"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    createdBy: text("created_by"),
+  },
+  (t) => [index("campaign_spend_campaign_idx").on(t.campaignId)],
+);
+
+/**
+ * Anonymous landing-page visit counts per day and tracking link: no cookies, IP addresses or user ids. Written by
+ * /api/visit (a beacon from the /for pages). Empty strings mean "not in the link".
+ */
+export const landingVisits = pgTable(
+  "landing_visits",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    audience: text("audience").notNull(),
+    variant: text("variant").notNull(),
+    source: text("source").notNull().default(""),
+    medium: text("medium").notNull().default(""),
+    campaign: text("campaign").notNull().default(""),
+    content: text("content").notNull().default(""),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.day, t.audience, t.variant, t.source, t.medium, t.campaign, t.content] }),
+    index("landing_visits_campaign_idx").on(t.campaign, t.day),
+  ],
+);
+
+export type Campaign = typeof campaigns.$inferSelect;
+export type CampaignAd = typeof campaignAds.$inferSelect;
+export type CampaignSpend = typeof campaignSpend.$inferSelect;

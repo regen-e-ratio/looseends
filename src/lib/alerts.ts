@@ -3,6 +3,7 @@ import { adminEmails } from "./admin";
 import { dailyDigestEmail, errorAlertEmail, sendEmail } from "./email";
 import { digestData, unnotifiedGroups } from "./log-queries";
 import { markNotified } from "./log";
+import { marketingSummary } from "./marketing";
 import { allow } from "./rate-limit";
 
 /**
@@ -23,7 +24,8 @@ export async function alertNewErrors(): Promise<void> {
 export async function sendDailyDigest(): Promise<{ sentTo: number }> {
   const to = adminEmails();
   if (!to.length) return { sentTo: 0 };
-  const digest = await digestData();
+  const m = await marketingSummary(1);
+  const digest = { ...(await digestData()), ...(m.running || m.visits || m.signups ? { marketing: m } : {}) };
   for (const address of to) await sendEmail(dailyDigestEmail({ to: address, digest }));
   // Whatever was waiting for the next hourly alert is covered by the digest.
   await markNotified((await unnotifiedGroups(100)).map((g) => g.fingerprint));

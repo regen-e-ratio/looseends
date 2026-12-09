@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { appUrl } from "@/lib/config";
+import { sameOrigin } from "@/lib/same-origin";
 import { userIdFromCookieHeader } from "@/lib/auth";
 import { record, type LogEvent } from "@/lib/log";
 import { allow, clientKey } from "@/lib/rate-limit";
@@ -34,14 +34,6 @@ const Body = z.object({ events: z.array(z.discriminatedUnion("type", [ErrorRepor
 const MAX_BYTES = 32 * 1024;
 const NOISE = /chrome-extension:|moz-extension:|safari-(web-)?extension:|ResizeObserver loop|^Script error\.?$/;
 
-function sameOrigin(req: Request): boolean {
-  const site = req.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin") return false;
-  const origin = req.headers.get("origin");
-  if (!origin) return true; // older browsers omit it on same-origin beacons
-  const host = new URL(req.url).host;
-  return origin === new URL(appUrl()).origin || new URL(origin).host === host;
-}
 
 const empty = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 

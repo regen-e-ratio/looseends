@@ -216,6 +216,7 @@ try {
     "get_email", "get_funnel", "get_overview", "get_payment_event", "get_system_status", "get_user",
     "list_audit_log", "list_emails", "list_payment_events", "list_tables", "query_table", "search_users",
     "list_error_groups", "get_error_group", "search_logs", "get_request_trace", "list_cron_runs",
+    "list_campaigns", "get_campaign",
   ].sort());
   for (const t of tools) {
     assert.equal(t.annotations?.readOnlyHint, true, `${t.name} is read-only`);
@@ -275,6 +276,9 @@ try {
   assert.equal((await call("search_logs", { user: "nobody@example.com" })).isError, true);
   await call("get_request_trace", { requestId: "no-such-request" });
   assert.ok(Array.isArray((await call("list_cron_runs", { days: 3 })).data));
+  const camps = await call("list_campaigns");
+  assert.ok(Array.isArray(camps.data.campaigns) && camps.data.decisionRules.pauseAfterCents > 0);
+  assert.equal((await call("get_campaign", { campaign: "no-such-campaign" })).isError, true);
   const auditRows = await call("list_audit_log", { actionPrefix: "mcp.get_user" });
   assert.ok(auditRows.data.total >= 1);
 

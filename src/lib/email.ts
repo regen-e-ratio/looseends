@@ -365,6 +365,8 @@ export type Digest = {
   paymentProblems: number;
   signups: number;
   clientVitals: { name: string; p75: number; n: number }[];
+  /** Ad campaigns, when one is running or campaign links brought visits (back office → Marketing). */
+  marketing?: { running: number; visits: number; signups: number; activated: number };
 };
 
 export function dailyDigestEmail(opts: { to: string; digest: Digest }): Email {
@@ -387,6 +389,9 @@ export function dailyDigestEmail(opts: { to: string; digest: Digest }): Email {
           row("Emails sent / failed", `${d.emailsSent} / ${d.emailsFailed}`),
           row("Payment webhook problems", String(d.paymentProblems)),
           row("Sign-ups", String(d.signups)),
+          ...(d.marketing
+            ? [row("Campaigns: visits / sign-ups / activated", `${d.marketing.visits} / ${d.marketing.signups} / ${d.marketing.activated} <a href="${appUrl()}/admin/marketing" style="color:#0f766e;font-weight:400">(${d.marketing.running} running)</a>`)]
+            : []),
           ...d.clientVitals.map((v) => row(`${v.name} (p75, ${v.n} visits)`, v.name === "CLS" ? v.p75.toFixed(3) : `${Math.round(v.p75)} ms`)),
         ].join("")}</table>` +
         p(`<strong>Daily job</strong><br>${runs}`) +
@@ -395,6 +400,6 @@ export function dailyDigestEmail(opts: { to: string; digest: Digest }): Email {
         button(`${appUrl()}/admin/logs`, "Open the logs") +
         p(small("If this email stops arriving, the daily job isn't running.")),
     ),
-    text: `${APP_NAME}, last 24 hours: ${d.events.error} errors, ${d.events.warn} warnings, ${d.openErrors} open error groups, emails ${d.emailsSent} sent / ${d.emailsFailed} failed, ${d.paymentProblems} payment problems, ${d.signups} sign-ups.\nDaily job: ${d.cronRuns.length ? d.cronRuns.map((r) => `${r.ok ? "ok" : "FAILED"} ${r.summary}`).join("; ") : "none recorded"}\n${appUrl()}/admin/logs\n`,
+    text: `${APP_NAME}, last 24 hours: ${d.events.error} errors, ${d.events.warn} warnings, ${d.openErrors} open error groups, emails ${d.emailsSent} sent / ${d.emailsFailed} failed, ${d.paymentProblems} payment problems, ${d.signups} sign-ups.${d.marketing ? ` Campaigns: ${d.marketing.visits} visits, ${d.marketing.signups} sign-ups, ${d.marketing.activated} activated.` : ""}\nDaily job: ${d.cronRuns.length ? d.cronRuns.map((r) => `${r.ok ? "ok" : "FAILED"} ${r.summary}`).join("; ") : "none recorded"}\n${appUrl()}/admin/logs\n`,
   };
 }

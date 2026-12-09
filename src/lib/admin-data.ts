@@ -176,6 +176,42 @@ export const TABLES: Record<string, TableConf> = {
     editable: [],
     deletable: false,
   },
+  campaigns: {
+    table: schema.campaigns,
+    label: "Campaigns",
+    description: "Ad campaigns (managed on the Marketing pages, where every change is audited). Read-only here.",
+    pk: "id",
+    orderBy: "startsOn",
+    editable: [],
+    deletable: false,
+  },
+  campaign_ads: {
+    table: schema.campaignAds,
+    label: "Campaign ads",
+    description: "One row per ad of a campaign: its utm_content, platform and landing design. Read-only here.",
+    pk: "id",
+    orderBy: "createdAt",
+    editable: [],
+    deletable: false,
+  },
+  campaign_spend: {
+    table: schema.campaignSpend,
+    label: "Campaign spend",
+    description: "Money spent on ads, entered by hand on a campaign's page. Read-only here.",
+    pk: "id",
+    orderBy: "spentOn",
+    editable: [],
+    deletable: false,
+  },
+  landing_visits: {
+    table: schema.landingVisits,
+    label: "Landing visits",
+    description: "Anonymous daily visit counts per landing page, design and tracking link. Read-only.",
+    pk: null,
+    orderBy: "day",
+    editable: [],
+    deletable: false,
+  },
 };
 
 export function tableConf(name: string): TableConf | null {

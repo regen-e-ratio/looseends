@@ -10,7 +10,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:unit": "tsx src/components/analytics.test.ts && tsx src/lib/switch-rules.test.ts && tsx src/lib/billing-rules.test.ts && tsx src/lib/log-rules.test.ts"
+    "test:unit": "tsx src/components/analytics.test.ts && tsx src/lib/switch-rules.test.ts && tsx src/lib/billing-rules.test.ts && tsx src/lib/log-rules.test.ts && tsx src/lib/marketing-rules.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",

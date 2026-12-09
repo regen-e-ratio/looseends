@@ -123,6 +123,9 @@ The app keeps its own event log; there is no service to sign up for.
 - **Where to look:** Back office → **Errors** (each distinct error, with Resolve and Mute buttons) and **Logs** (everything, with filters).
 - **Check it once on the live site:** Back office → **System** → "open a page that fails on purpose". You should see an error page, then the error under **Errors**, then an alert email.
 
+### Ad campaigns (nothing to set up)
+Back office → **Marketing** → **How to run a campaign** walks through a campaign step by step. In short: register the campaign, add one row per ad, paste each ad's tracking link into the ad platform, and enter what each ad spent once a week. Finish **7b** (payments live) before spending most of an ad budget: until then nobody can subscribe.
+
 ## Step 9: (Optional) Let Claude read the back office
 Claude can look things up in the back office for you, such as "who signed up this week and from which ad?", "why didn't this user get their reminder?" or "what broke after yesterday's deploy?". It is **read-only**: it can't change, send or delete anything, and it never sees vault contents. Nothing to configure in Vercel; you only need Step 8.
 

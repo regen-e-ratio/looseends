@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
+import { VisitBeacon } from "@/components/marketing/visit-beacon";
 import { getVariant } from "./index";
 
 /** Shared page/metadata logic for /for/<slug> and /for/<slug>/<variant>. */
@@ -26,5 +27,10 @@ export function AdPage({ slug, variantId }: { slug: string; variantId?: string }
   const found = getVariant(slug, variantId);
   if (!found) notFound();
   const { Component } = found.variant;
-  return <Component from={slug} />;
+  return (
+    <>
+      <Component from={slug} />
+      <VisitBeacon audience={found.audience.slug} variant={found.variant.id} />
+    </>
+  );
 }

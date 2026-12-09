@@ -74,6 +74,17 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
      - `/admin/system/test-error` fails on purpose, to check the whole pipeline.
    - **MCP tools:** `list_error_groups`, `get_error_group`, `search_logs`, `get_request_trace`, `list_cron_runs`.
 
+10. **Marketing: ad campaigns from visit to payment** (back office → **Marketing**; `src/lib/marketing.ts`, `src/lib/marketing-rules.ts`; tables `campaigns`, `campaign_ads`, `campaign_spend`, `landing_visits`). Works for any campaign on any platform, with no ad-platform integration.
+   - **Campaigns and ads:** an admin registers a campaign (tracking name = `utm_campaign`, landing audience, dates, budget) and one row per ad (platform = `utm_source`, landing design, ad name = `utm_content`). The page builds each ad's tracking link with a copy button: `/for/<audience>/<design>?utm_source=…&utm_medium=paid&utm_campaign=…&utm_content=…`.
+   - **Visits:** the ad pages send one beacon per tab (`src/components/marketing/visit-beacon.tsx` → `/api/visit`), which increments a daily counter per page, design and tracking values. No cookie, IP or user id is stored; same-origin only, bots ignored, rate-limited.
+   - **Sign-ups:** the existing attribution (`users.signupCampaign`, carried ad → homepage → sign-in) ties accounts to a campaign and ad. The funnel then follows them: finished setup, activated (a vault item and a trusted contact), subscribed.
+   - **Spend** is entered by hand (per ad or per platform), and every table shows cost per sign-up and per activated user, broken down by ad, platform, landing design and day.
+   - **Advice:** each row says what to do, from the decision rules in `marketing-rules.ts` (`RULES`, unit-tested): pause after $40 with no sign-ups, change the design below 2% visit → sign-up, tighten targeting when few activate.
+   - Unregistered `utm_campaign` / `utm_content` values (typos) are listed instead of lost. Sign-ups without a campaign during a campaign's dates are shown as what tracking may miss.
+   - **Guide:** `/admin/marketing/guide` is a step-by-step tutorial for whoever runs a campaign (budget, landing designs, links, platform setup, launch checklist, weekly routine, decision rules, troubleshooting).
+   - Overview card, a line in the daily digest, and every change in the audit log (`marketing.*`).
+   - **MCP tools:** `list_campaigns`, `get_campaign`.
+
 ## Stack
 
 - **Next.js 16** (App Router, Server Actions), React 19, Tailwind CSS 4
@@ -98,9 +109,10 @@ src/
     api/health/                  config self-check (booleans only)
     api/paddle/webhook/          Paddle subscription events (signature-verified)
     subscribe/                   activate the release switch: Paddle overlay checkout, then confirmation
-    admin/                       back office (overview, users, emails, payments, database, audit log, system, AI access)
+    admin/                       back office (overview, users, errors, logs, marketing, emails, payments, database, audit log, system, AI access)
     api/mcp/                     read-only MCP server for Claude (OAuth bearer tokens)
     api/telemetry/               browser error reports and Web Vitals (public, validated, rate-limited)
+    api/visit/                   anonymous landing-page visit counter (public, validated, rate-limited)
     error.tsx  global-error.tsx  error pages (report to /api/telemetry)
     oauth/  .well-known/         OAuth 2.1 authorization server: consent page, token, register, revoke, metadata
     terms/, privacy/, refunds/   legal pages Paddle requires (operator from LEGAL_NAME / LEGAL_ADDRESS)
@@ -112,6 +124,8 @@ src/
     admin-queries.ts             read-only back-office queries shared by the pages and the MCP tools
     log.ts  log-rules.ts         event log: record/log, error groups, retention; scrubbing and fingerprints (pure, tested)
     log-queries.ts  alerts.ts    reading the event log (pages, MCP, digest); hourly error alerts and the daily digest
+    marketing.ts                 campaign results (visits, funnel, spend, costs) for the Marketing pages, digest and MCP
+    marketing-rules.ts           tracking values, links, money, campaign state, decision rules (pure, tested)
     redact.ts                    URL and text redaction shared by analytics (browser) and the event log
     oauth.ts  oauth-http.ts      OAuth clients, consent, codes, tokens (hashed), metadata; HTTP helpers (CORS, rate limits)
     mcp/server.ts                the MCP tools (all read-only, all audited)
@@ -125,6 +139,7 @@ e2e/full-flow.mjs                end-to-end test of the whole lifecycle
 e2e/admin.mjs                    end-to-end test of the back office
 e2e/mcp.mjs                      end-to-end test of the MCP server and OAuth (with the official MCP client SDK)
 e2e/observability.mjs            end-to-end test of the event log, error groups, alerts, digest and telemetry endpoint
+e2e/marketing.mjs                end-to-end test of campaigns, tracking links, visit counting, attribution, spend and advice
 src/instrumentation.ts           sends every server error Next.js catches to the event log
 ```
 
@@ -155,6 +170,7 @@ With the server above started with `ADMIN_EMAILS=admin@example.com`:
 SERVER_LOG=/tmp/server.log node e2e/admin.mjs
 SERVER_LOG=/tmp/server.log node e2e/mcp.mjs     # MCP server + OAuth: discovery, consent, PKCE, refresh rotation, revocation, tools
 SERVER_LOG=/tmp/server.log CRON_SECRET=... node e2e/observability.mjs   # errors, groups, alerts, digest, telemetry (clears the event log)
+SERVER_LOG=/tmp/server.log node e2e/marketing.mjs   # campaigns, ads, links, visits, sign-up attribution, spend, advice
 ```
 
 ### Ad pages fit on one screen
