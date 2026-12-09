@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { User } from "../db/schema";
 import { DAY, evaluateSwitch } from "./switch-rules";
+import { graceOptions } from "./config";
 
 const now = new Date("2026-11-10T09:30:00Z");
 const ago = (days: number) => new Date(now.getTime() - days * DAY);
@@ -52,3 +53,8 @@ const cases: [string, User, string][] = [
 ];
 for (const [name, u, expected] of cases) assert.equal(evaluateSwitch(u, now), expected, name);
 console.log(`evaluateSwitch: ${cases.length} cases ok`);
+
+// Claim mode: a contact starts the wait, so the owner always gets at least a week to reject it.
+assert.deepEqual(graceOptions("claim"), [7, 14, 30]);
+assert.deepEqual(graceOptions("checkin"), [3, 7, 14, 30]);
+console.log("graceOptions: ok");

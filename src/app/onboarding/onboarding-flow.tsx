@@ -12,7 +12,7 @@ import { LogoMark } from "@/components/logo";
 import { ModeCard } from "@/components/switch-form";
 import { PLAN } from "@/lib/config";
 import { Alert, Button, Field, Input, Select, Textarea, cx } from "@/components/ui";
-import { GRACE_OPTIONS, INTERVAL_OPTIONS } from "@/lib/config";
+import { CLAIM_MIN_GRACE_DAYS, INTERVAL_OPTIONS, graceOptions } from "@/lib/config";
 import { ITEM_KINDS } from "@/lib/items";
 import { IDENTIFY, type QuickAdd } from "@/lib/onboarding";
 
@@ -458,6 +458,11 @@ function StepThree({
   const [mode, setMode] = useState<"checkin" | "claim" | null>(null);
   const [interval, setIntervalDays] = useState(defaults.interval);
   const [grace, setGrace] = useState(defaults.grace);
+  // Claim mode always gives at least a week to reject a request.
+  const selectMode = (m: "checkin" | "claim") => {
+    setMode(m);
+    if (m === "claim" && grace < CLAIM_MIN_GRACE_DAYS) setGrace(CLAIM_MIN_GRACE_DAYS);
+  };
   const [notify, setNotify] = useState(true);
 
   return (
@@ -472,8 +477,8 @@ function StepThree({
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       <fieldset className="grid gap-3 sm:grid-cols-2">
         <legend className="sr-only">How should we know something has happened?</legend>
-        <ModeCard value="checkin" current={mode} onSelect={setMode} />
-        <ModeCard value="claim" current={mode} onSelect={setMode} />
+        <ModeCard value="checkin" current={mode} onSelect={selectMode} />
+        <ModeCard value="claim" current={mode} onSelect={selectMode} />
       </fieldset>
 
       {mode === "checkin" && (
@@ -499,7 +504,7 @@ function StepThree({
         <div className="space-y-4">
           <Field label="Time I have to say no" htmlFor="ob-grace">
             <Select id="ob-grace" value={grace} onChange={(e) => setGrace(Number(e.target.value))} className="max-w-xs">
-              {GRACE_OPTIONS.map((d) => (
+              {graceOptions("claim").map((d) => (
                 <option key={d} value={d}>
                   {d} days
                 </option>

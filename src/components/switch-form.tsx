@@ -2,7 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { saveSwitchAction, sendTestReminderAction, type SwitchFormState } from "@/app/actions/settings";
-import { GRACE_OPTIONS, INTERVAL_OPTIONS } from "@/lib/config";
+import { CLAIM_MIN_GRACE_DAYS, GRACE_OPTIONS, INTERVAL_OPTIONS, graceOptions } from "@/lib/config";
 import { SubmitButton } from "./submit-button";
 import { InfoTip } from "./info-tip";
 import { Alert, Button, Field, Select, cx } from "./ui";
@@ -36,6 +36,11 @@ export function SwitchForm({
   const [mode, setMode] = useState<Mode>(initialMode);
   const [iv, setIv] = useState(interval);
   const [gr, setGr] = useState(grace);
+  // Claim mode always gives at least a week to reject a request.
+  const selectMode = (m: Mode) => {
+    setMode(m);
+    if (m === "claim" && gr < CLAIM_MIN_GRACE_DAYS) setGr(CLAIM_MIN_GRACE_DAYS);
+  };
 
   const willInvite = on && mode === "claim" ? (initialMode === "claim" && enabled ? contactsWithoutLink : contactCount) : 0;
   const willRejectClaim = claimPending && (mode !== "claim" || !on);
@@ -68,8 +73,8 @@ export function SwitchForm({
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium text-stone-700">How should we know something has happened?</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <ModeCard value="checkin" current={mode} onSelect={setMode} />
-            <ModeCard value="claim" current={mode} onSelect={setMode} />
+            <ModeCard value="checkin" current={mode} onSelect={selectMode} />
+            <ModeCard value="claim" current={mode} onSelect={selectMode} />
           </div>
         </fieldset>
 
@@ -99,7 +104,7 @@ export function SwitchForm({
             <input type="hidden" name="interval" value={iv} />
             <Field label="Time I have to reject a request" htmlFor="grace">
               <Select id="grace" name="grace" value={gr} onChange={(e) => setGr(Number(e.target.value))}>
-                {GRACE_OPTIONS.map((d) => (
+                {graceOptions("claim").map((d) => (
                   <option key={d} value={d}>
                     {d} days
                   </option>

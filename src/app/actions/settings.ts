@@ -14,7 +14,7 @@ import {
   sendMissingClaimInvites,
   sendReminder,
 } from "@/lib/switch";
-import { GRACE_OPTIONS, INTERVAL_OPTIONS } from "@/lib/config";
+import { CLAIM_MIN_GRACE_DAYS, INTERVAL_OPTIONS, graceOptions } from "@/lib/config";
 import type { FormState } from "./vault";
 import { assertUserEmailAllowed, RateLimited } from "@/lib/rate-limit";
 import { oneLineName } from "@/lib/validation";
@@ -41,8 +41,9 @@ export async function saveSwitchAction(_prev: SwitchFormState, formData: FormDat
   const mode = formData.get("mode") === "claim" ? "claim" : "checkin";
   const interval = Number(formData.get("interval"));
   const grace = Number(formData.get("grace"));
-  if (!INTERVAL_OPTIONS.includes(interval as never) || !GRACE_OPTIONS.includes(grace as never)) {
-    return { error: "Please choose valid options." };
+  if (!INTERVAL_OPTIONS.includes(interval as never)) return { error: "Please choose valid options." };
+  if (!graceOptions(mode).includes(grace)) {
+    return { error: mode === "claim" ? `With contacts claiming, you get at least ${CLAIM_MIN_GRACE_DAYS} days to reject a request.` : "Please choose valid options." };
   }
   if (enabled) {
     const count = (await db.select({ id: recipients.id }).from(recipients).where(eq(recipients.userId, user.id))).length;

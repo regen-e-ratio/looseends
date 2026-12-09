@@ -17,6 +17,16 @@ export function reminderEveryDays(gracePeriodDays: number): number {
 
 export const INTERVAL_OPTIONS = [7, 14, 30, 60, 90, 180] as const;
 export const GRACE_OPTIONS = [3, 7, 14, 30] as const;
+/**
+ * In claim mode a contact starts the wait, so it can begin while the owner is travelling or in hospital: the owner
+ * always gets at least a week to reject. (Check-in mode starts only after missed check-ins, so 3 days is allowed.)
+ */
+export const CLAIM_MIN_GRACE_DAYS = 7;
+
+/** The waiting periods an owner can choose in a mode. */
+export function graceOptions(mode: "checkin" | "claim"): readonly number[] {
+  return mode === "claim" ? GRACE_OPTIONS.filter((d) => d >= CLAIM_MIN_GRACE_DAYS) : GRACE_OPTIONS;
+}
 
 /**
  * The one plan, as the website describes it. Writing a vault and adding contacts are free; the plan turns the release

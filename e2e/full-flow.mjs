@@ -452,6 +452,8 @@ try {
   await page.getByRole("button", { name: "Save switch settings" }).click();
   await page.getByText("We emailed 2 contacts their personal link").waitFor();
   assert.ok(await page.getByRole("radio", { name: /Contacts can claim/ }).isChecked(), "selection survives saving");
+  [u] = await sql`select grace_period_days from users where email=${owner}`;
+  assert.equal(u.grace_period_days, 7, "claim mode gives at least 7 days to reject (the 3-day check-in grace was raised)");
   await shot("11-settings-claim");
   const annaClaim = await lastLink(anna, "/claim/");
   const bobClaim = await lastLink(bob, "/claim/");
@@ -494,10 +496,10 @@ try {
   await claimPage.goto(annaClaim);
   await claimPage.getByRole("button", { name: "Request access" }).click();
   await claimPage.getByRole("heading", { name: "Your request has been sent" }).waitFor();
-  await sql`update users set last_reminder_at = now() - interval '1 day' where email=${owner}`;
+  await sql`update users set last_reminder_at = now() - interval '2 days' where email=${owner}`;
   res = await cron();
   assert.ok(res.remind >= 1, JSON.stringify(res));
-  await sql`update users set warning_started_at = now() - interval '4 days', last_reminder_at = now() - interval '1 day' where email=${owner}`;
+  await sql`update users set warning_started_at = now() - interval '8 days', last_reminder_at = now() - interval '1 day' where email=${owner}`;
   res = await cron();
   assert.ok(res.trigger >= 1, JSON.stringify(res));
   await bobPage.goto(await lastLink(bob, "/access/"));

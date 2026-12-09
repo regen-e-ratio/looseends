@@ -85,6 +85,13 @@
       "when": 1796854008031,
       "tag": "0011_renewal_reminder",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796859391319,
+      "tag": "0012_claim_min_grace",
+      "breakpoints": true
     }
   ]
 }

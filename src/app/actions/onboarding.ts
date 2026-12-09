@@ -6,7 +6,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { canTurnOnSwitch, normalizeEmail, requireUser } from "@/lib/auth";
-import { GRACE_OPTIONS, INTERVAL_OPTIONS } from "@/lib/config";
+import { CLAIM_MIN_GRACE_DAYS, INTERVAL_OPTIONS, graceOptions } from "@/lib/config";
 import { contactAddedEmail, sendEmail } from "@/lib/email";
 import { ONBOARDING_KINDS } from "@/lib/onboarding";
 import { restartSchedule, sendMissingClaimInvites } from "@/lib/switch";
@@ -113,8 +113,9 @@ export async function finishOnboardingAction(_prev: StepState, formData: FormDat
   const mode = formData.get("mode") === "claim" ? "claim" : "checkin";
   const interval = Number(formData.get("interval"));
   const grace = Number(formData.get("grace"));
-  if (!INTERVAL_OPTIONS.includes(interval as never) || !GRACE_OPTIONS.includes(grace as never)) {
-    return { error: "Please choose valid options." };
+  if (!INTERVAL_OPTIONS.includes(interval as never)) return { error: "Please choose valid options." };
+  if (!graceOptions(mode).includes(grace)) {
+    return { error: mode === "claim" ? `With contacts claiming, you get at least ${CLAIM_MIN_GRACE_DAYS} days to reject a request.` : "Please choose valid options." };
   }
   const contacts = await db.select().from(recipients).where(eq(recipients.userId, user.id));
   // Turning the switch on needs a subscription; without one the choices are saved and paying turns it on.
