@@ -13,6 +13,7 @@
     "test:unit": "tsx src/components/analytics.test.ts && tsx src/lib/switch-rules.test.ts && tsx src/lib/billing-rules.test.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
     "@paddle/paddle-js": "1.6.6",
     "@vercel/analytics": "^2.0.1",
     "drizzle-orm": "^0.45.4",
@@ -25,6 +26,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",

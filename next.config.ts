@@ -69,7 +69,7 @@ const nextConfig: NextConfig = {
         ],
       },
       { source: "/for", headers: [{ key: "Content-Security-Policy", value: csp("'self'") }] },
-      ...["/access/:path*", "/claim/:path*", "/check-in", "/auth/:path*", "/api/:path*", "/login", "/onboarding", "/dashboard", "/vault", "/contacts/:path*", "/settings", "/preview/:path*", "/subscribe", "/admin", "/admin/:path*"].map(
+      ...["/access/:path*", "/claim/:path*", "/check-in", "/auth/:path*", "/api/:path*", "/login", "/onboarding", "/dashboard", "/vault", "/contacts/:path*", "/settings", "/preview/:path*", "/subscribe", "/admin", "/admin/:path*", "/oauth/:path*", "/.well-known/:path*"].map(
         (source) => ({ source, headers: noindex }),
       ),
     ];

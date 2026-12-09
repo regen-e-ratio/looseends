@@ -1,14 +1,14 @@
 import Link from "next/link";
-import { desc, eq, or, sql } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt } from "@/lib/admin";
+import { listEmails, needsAttention, overviewStats, signupsBySource } from "@/lib/admin-queries";
 import { Card, PageHeader } from "@/components/ui";
 import { DataTable, Td } from "@/components/admin/table";
 import { BillingBadge, EmailStatusBadge, SwitchBadge } from "@/components/admin/badges";
 
 export const dynamic = "force-dynamic";
 
-const { users, emailLog, billingEvents } = schema;
 
 function Stat({ label, value, href, hint }: { label: string; value: number | string; href?: string; hint?: string }) {
   const body = (
@@ -28,54 +28,11 @@ function Stat({ label, value, href, hint }: { label: string; value: number | str
 }
 
 export default async function AdminOverview() {
-  const ago = (days: number) => sql.raw(`now() - interval '${days} days'`);
-  const [u] = await db
-    .select({
-      total: sql<number>`count(*)::int`,
-      week: sql<number>`count(*) filter (where ${users.createdAt} > ${ago(7)})::int`,
-      month: sql<number>`count(*) filter (where ${users.createdAt} > ${ago(30)})::int`,
-      onboarded: sql<number>`count(*) filter (where ${users.onboardedAt} is not null)::int`,
-      switchOn: sql<number>`count(*) filter (where ${users.switchEnabled})::int`,
-      warning: sql<number>`count(*) filter (where ${users.switchEnabled} and ${users.switchStatus} = 'warning')::int`,
-      triggered: sql<number>`count(*) filter (where ${users.switchStatus} = 'triggered')::int`,
-      members: sql<number>`count(*) filter (where ${users.billingStatus} in ('active','trialing','past_due'))::int`,
-      pastDue: sql<number>`count(*) filter (where ${users.billingStatus} = 'past_due')::int`,
-      ended: sql<number>`count(*) filter (where ${users.billingStatus} in ('canceled','paused'))::int`,
-      cancelling: sql<number>`count(*) filter (where ${users.billingCancelsAt} is not null and ${users.billingStatus} <> 'canceled')::int`,
-    })
-    .from(users);
-  const [e] = await db
-    .select({
-      day: sql<number>`count(*) filter (where ${emailLog.createdAt} > ${ago(1)})::int`,
-      failedWeek: sql<number>`count(*) filter (where ${emailLog.status} = 'failed' and ${emailLog.createdAt} > ${ago(7)})::int`,
-    })
-    .from(emailLog);
-  const [p] = await db
-    .select({
-      week: sql<number>`count(*) filter (where ${billingEvents.receivedAt} > ${ago(7)})::int`,
-      problems: sql<number>`count(*) filter (where ${billingEvents.outcome} <> 'applied' and ${billingEvents.outcome} <> 'ignored' and ${billingEvents.receivedAt} > ${ago(30)})::int`,
-    })
-    .from(billingEvents);
-
-  const recent = await db.select().from(users).orderBy(desc(users.createdAt)).limit(8);
-  const attention = await db
-    .select()
-    .from(users)
-    .where(or(sql`${users.switchEnabled} and ${users.switchStatus} <> 'active'`, eq(users.billingStatus, "past_due")))
-    .orderBy(desc(users.warningStartedAt))
-    .limit(20);
-  const failed = await db
-    .select()
-    .from(emailLog)
-    .where(sql`${emailLog.status} = 'failed' and ${emailLog.createdAt} > ${ago(7)}`)
-    .orderBy(desc(emailLog.createdAt))
-    .limit(5);
-  const sources = await db
-    .select({ source: users.signupSource, n: sql<number>`count(*)::int` })
-    .from(users)
-    .where(sql`${users.createdAt} > ${ago(30)}`)
-    .groupBy(users.signupSource)
-    .orderBy(desc(sql`count(*)`));
+  const { users: u, emails: e, payments: p } = await overviewStats();
+  const recent = await db.select().from(schema.users).orderBy(desc(schema.users.createdAt)).limit(8);
+  const attention = await needsAttention();
+  const failed = (await listEmails({ status: "failed", lastDays: 7, limit: 5, offset: 0 })).rows;
+  const sources = (await signupsBySource(30)).map((s) => ({ source: s.source, n: s.users }));
 
   return (
     <div className="space-y-8">

@@ -68,6 +68,11 @@ export default function PrivacyPage() {
         <li><strong>Neon</strong>: our database.</li>
         <li><strong>Resend</strong>: sending email.</li>
         <li>
+          <strong>Anthropic</strong> (Claude): an AI assistant we use, read-only, to help run the service and answer
+          support questions. It can see account details (such as your email address and subscription status) but never
+          the contents of your vault or your messages, which stay encrypted.
+        </li>
+        <li>
           <strong>Paddle</strong>: payments, as our merchant of record. Paddle handles your payment details under its own
           privacy notice.
         </li>

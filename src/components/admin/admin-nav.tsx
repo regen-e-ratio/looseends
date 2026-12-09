@@ -11,6 +11,7 @@ const links = [
   { href: "/admin/payments", label: "Payments" },
   { href: "/admin/data", label: "Database" },
   { href: "/admin/audit", label: "Audit log" },
+  { href: "/admin/ai", label: "AI access" },
   { href: "/admin/system", label: "System" },
 ];
 

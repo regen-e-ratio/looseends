@@ -83,6 +83,8 @@ export const loginTokens = pgTable(
     /** Attribution carried from the landing page to account creation (see users.signupSource). */
     signupSource: text("signup_source"),
     signupCampaign: text("signup_campaign"),
+    /** Where to go after signing in (only the OAuth consent page and the back office; see safeNextPath). */
+    nextPath: text("next_path"),
   },
   (t) => [index("login_tokens_email_idx").on(t.email)],
 );
@@ -219,3 +221,71 @@ export const adminAudit = pgTable(
 );
 
 export type EmailLogRow = typeof emailLog.$inferSelect;
+
+// ---------- OAuth for the back-office MCP server (src/lib/oauth.ts) ----------
+
+/**
+ * Apps allowed to ask for access (e.g. Claude). `dcr` = registered through dynamic client registration (RFC 7591);
+ * `cimd` = identified by the URL of its client metadata document, fetched and cached here.
+ */
+export const oauthClients = pgTable("oauth_clients", {
+  /** Our random id (dcr) or the metadata document URL (cimd). */
+  id: text("id").primaryKey(),
+  kind: text("kind").$type<"dcr" | "cimd">().notNull(),
+  name: text("name").notNull(),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+  clientUri: text("client_uri"),
+  createdAt: tz("created_at").notNull().defaultNow(),
+  /** cimd: when the metadata document was last fetched. */
+  fetchedAt: tz("fetched_at"),
+});
+
+/** One connection: an admin allowed a client to use the back office. Revoking it ends every token at once. */
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: text("client_id").notNull().references(() => oauthClients.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Space-separated scopes, e.g. "admin:read". */
+    scope: text("scope").notNull(),
+    /** The resource (RFC 8707) the tokens are for: this app's MCP endpoint. */
+    resource: text("resource").notNull(),
+    /** The redirect URI used when access was granted (its host is shown in the back office). */
+    redirectUri: text("redirect_uri").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    lastUsedAt: tz("last_used_at"),
+    revokedAt: tz("revoked_at"),
+    /** Why it was revoked: by an admin, a reused code or refresh token, the user lost admin rights… */
+    revokedReason: text("revoked_reason"),
+  },
+  (t) => [index("oauth_grants_user_idx").on(t.userId)],
+);
+
+/** Single-use authorization codes (PKCE S256), valid for a few minutes. Only their hash is stored. */
+export const oauthCodes = pgTable("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  grantId: uuid("grant_id").notNull().references(() => oauthGrants.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  expiresAt: tz("expires_at").notNull(),
+  usedAt: tz("used_at"),
+});
+
+/** Access tokens (1 hour) and refresh tokens (rotated on every use). Only their hash is stored. */
+export const oauthTokens = pgTable(
+  "oauth_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    grantId: uuid("grant_id").notNull().references(() => oauthGrants.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"access" | "refresh">().notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    expiresAt: tz("expires_at").notNull(),
+    /** Refresh tokens: set when exchanged. Using one again means it leaked, and the whole grant is revoked. */
+    usedAt: tz("used_at"),
+  },
+  (t) => [index("oauth_tokens_grant_idx").on(t.grantId)],
+);
+
+export type OAuthClient = typeof oauthClients.$inferSelect;
+export type OAuthGrant = typeof oauthGrants.$inferSelect;

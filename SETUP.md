@@ -117,6 +117,22 @@ The sandbox is a separate Paddle account where nothing is real: test cards, no m
 2. Sign in to the site normally with that address. A dark **Back office** button appears in the header; it opens `https://www.looseends.life/admin`. For everyone else that address is a "page not found".
 3. *(Optional)* To see live delivery status (delivered, bounced…) on an email's page, the `RESEND_API_KEY` must have **Full access** (Resend → API Keys). A "Sending access" key still sends email; the back office then just says the status is unavailable.
 
+## Step 9: (Optional) Let Claude read the back office
+Claude can look things up in the back office for you, such as "who signed up this week and from which ad?" or "why didn't this user get their reminder?". It is **read-only**: it can't change, send or delete anything, and it never sees vault contents. Nothing to configure in Vercel; you only need Step 8.
+
+- **Claude Code:** run this once in a terminal:
+  ```bash
+  claude mcp add --transport http looseends https://www.looseends.life/api/mcp
+  ```
+  Then in Claude Code type `/mcp`, pick **looseends**, and choose **Authenticate**.
+- **Claude app (web, desktop, phone):** **Settings → Connectors → Add custom connector**. Name it "Loose Ends", use the URL `https://www.looseends.life/api/mcp`, and click **Connect**.
+
+Either way, a browser opens on looseends.life. Sign in with your back-office address and click **Allow**. Use the `www.` address exactly as written above.
+
+Back office → **AI access** lists connected apps (with a **Disconnect** button) and everything they looked up. Every call is also in the audit log.
+
+> Privacy: the AI reads users' account data (emails, names, subscription and switch status), but not the encrypted vault. In Claude's settings, consider turning off **Help improve Claude** (Settings → Privacy) for the account you connect.
+
 That's it. 🎉
 
 ---

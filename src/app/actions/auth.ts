@@ -9,6 +9,7 @@ import { appUrl } from "@/lib/config";
 import { loginEmail, sendEmail } from "@/lib/email";
 import { recordActivity } from "@/lib/switch";
 import { isLandingSlug } from "@/marketing";
+import { safeNextPath } from "@/lib/oauth";
 import { LIMITS, allow, clientKey } from "@/lib/rate-limit";
 
 export type LoginState = { error?: string; sentTo?: string };
@@ -25,7 +26,8 @@ export async function requestLoginAction(_prev: LoginState, formData: FormData):
   if (ip && !(await allow(`login:ip:${ip}`, LIMITS.loginPerIp.limit, LIMITS.loginPerIp.window))) return { error: busy };
   if (!(await allow("login:global", LIMITS.loginGlobal.limit, LIMITS.loginGlobal.window))) return { error: busy };
 
-  const token = await createLoginToken(email, attributionFrom(formData));
+  // e.g. back to the consent page when an app (Claude) asked for back-office access.
+  const token = await createLoginToken(email, attributionFrom(formData), safeNextPath(formData.get("next")));
   if (!token) return { error: "Too many sign-in emails were requested. Please wait 15 minutes and try again." };
 
   try {
@@ -54,7 +56,7 @@ export async function verifyLoginAction(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   const login = token ? await consumeLoginToken(token) : null;
   if (!login) redirect("/auth/verify?error=expired");
-  const { email, signupSource, signupCampaign } = login;
+  const { email, signupSource, signupCampaign, nextPath } = login;
 
   // Attribution is only recorded when the account is created, never overwritten on later sign-ins.
   await db.insert(schema.users).values({ email, signupSource, signupCampaign }).onConflictDoNothing({ target: schema.users.email });
@@ -64,7 +66,7 @@ export async function verifyLoginAction(formData: FormData) {
   // Signing in proves you're alive (check-in mode). It never cancels a pending claim or a release.
   await recordActivity(user);
   await startSession(user.id);
-  redirect(startPage(user));
+  redirect(safeNextPath(nextPath) ?? startPage(user));
 }
 
 export async function logoutAction() {

@@ -34,6 +34,17 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
    - **Payments**: every verified Paddle webhook (`billing_events`) with its payload and what the app did with it.
    - **Database**: every table, searchable, row by row; whitelisted fields are editable with type checks (`src/lib/admin-data.ts`). Encrypted columns and token hashes are never shown.
    - **System**: configuration checks, run the daily job now, reset rate limits.
+   - **AI access**: connect Claude (Claude Code or the Claude apps) to a **read-only** MCP server at `/api/mcp`, and see or disconnect connected apps and what they looked up.
+
+8. **MCP server for the back office** (`src/app/api/mcp`, `src/lib/mcp/server.ts`). Claude can look things up (overview, funnel, users, emails, payments, audit log, any table through the same safe view as the Database page) but has **no tool that changes anything**. It uses the same queries as the back-office pages (`src/lib/admin-queries.ts`), so it never sees vault contents, personal messages, token hashes or unredacted links. Every call is written to the audit log as `mcp.<tool>`.
+   - **Authentication** is OAuth 2.1 with this app as its own authorization server (`src/lib/oauth.ts`), following the MCP authorization spec. Discovery uses protected-resource metadata (RFC 9728) and authorization-server metadata (RFC 8414). Clients register dynamically (RFC 7591) or by client ID metadata document.
+   - **Consent:** the user signs in with the normal email link and approves on a consent page. Only `ADMIN_EMAILS` addresses can approve, and every request re-checks this, so removing someone from the list cuts off their apps.
+   - **Hardening:**
+     - PKCE (S256 only). Authorization codes are single-use and last 5 minutes; reusing one revokes the connection.
+     - Tokens are bound to the resource (RFC 8707) and the `iss` value is returned in the redirect (RFC 9207).
+     - Redirect URIs must be on claude.ai/claude.com, a loopback address, or a host in `MCP_TRUSTED_HOSTS`.
+     - Access tokens are opaque, last 1 hour, and are stored only as SHA-256 hashes. Refresh tokens last 30 days and rotate; reuse after a 60-second grace revokes the connection. Revocation follows RFC 7009.
+     - The Origin header is checked on `/api/mcp`. Rate limits apply per IP and per connection.
 
 ## Stack
 
@@ -59,13 +70,18 @@ src/
     api/health/                  config self-check (booleans only)
     api/paddle/webhook/          Paddle subscription events (signature-verified)
     subscribe/                   activate the release switch: Paddle overlay checkout, then confirmation
-    admin/                       back office (overview, users, emails, payments, database, audit log, system)
+    admin/                       back office (overview, users, emails, payments, database, audit log, system, AI access)
+    api/mcp/                     read-only MCP server for Claude (OAuth bearer tokens)
+    oauth/  .well-known/         OAuth 2.1 authorization server: consent page, token, register, revoke, metadata
     terms/, privacy/, refunds/   legal pages Paddle requires (operator from LEGAL_NAME / LEGAL_ADDRESS)
     actions/                     server actions (all re-check session + ownership)
   lib/
     switch.ts                    dead man's switch state machine (evaluateSwitch is pure)
     billing.ts                   Paddle API + webhook handling; billing-rules.ts = access levels, signatures, ordering (pure)
     admin.ts  admin-data.ts      back-office access (ADMIN_EMAILS), audit log; which tables/columns can be browsed and edited
+    admin-queries.ts             read-only back-office queries shared by the pages and the MCP tools
+    oauth.ts  oauth-http.ts      OAuth clients, consent, codes, tokens (hashed), metadata; HTTP helpers (CORS, rate limits)
+    mcp/server.ts                the MCP tools (all read-only, all audited)
     auth.ts  crypto.ts  email.ts  vault.ts  items.ts  config.ts
   marketing/ads/                 one component per ad design + registry of audiences (index.ts)
   marketing/pages/home.ts        homepage copy
@@ -74,6 +90,7 @@ src/
 drizzle/                         SQL migrations (applied automatically by `npm run build`)
 e2e/full-flow.mjs                end-to-end test of the whole lifecycle
 e2e/admin.mjs                    end-to-end test of the back office
+e2e/mcp.mjs                      end-to-end test of the MCP server and OAuth (with the official MCP client SDK)
 ```
 
 ## Local development
@@ -101,6 +118,7 @@ SERVER_LOG=/tmp/server.log node e2e/full-flow.mjs     # needs Playwright install
 With the server above started with `ADMIN_EMAILS=admin@example.com`:
 ```bash
 SERVER_LOG=/tmp/server.log node e2e/admin.mjs
+SERVER_LOG=/tmp/server.log node e2e/mcp.mjs     # MCP server + OAuth: discovery, consent, PKCE, refresh rotation, revocation, tools
 ```
 
 ### Ad pages fit on one screen

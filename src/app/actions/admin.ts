@@ -20,6 +20,7 @@ import {
   sendReminder,
 } from "@/lib/switch";
 import type { User } from "@/db/schema";
+import { revokeGrant } from "@/lib/oauth";
 
 const { users, recipients } = schema;
 
@@ -250,4 +251,17 @@ export async function adminClearRateLimitsAction() {
   const rows = await db.delete(schema.rateLimits).returning();
   await audit(admin, "system.clear_rate_limits", null, { cleared: rows.length });
   redirect(`/admin/system?cleared=${rows.length}`);
+}
+
+/** Disconnects an AI app: its tokens stop working at once. */
+export async function adminRevokeGrantAction(formData: FormData) {
+  const admin = await requireAdmin();
+  const id = String(formData.get("grantId") ?? "");
+  const grant = await db.query.oauthGrants.findFirst({ where: eq(schema.oauthGrants.id, id) });
+  if (grant && !grant.revokedAt) {
+    await revokeGrant(grant.id, `disconnected by ${admin.email}`);
+    await audit(admin, "mcp.disconnect", null, { grantId: grant.id, clientId: grant.clientId });
+  }
+  revalidatePath("/admin/ai");
+  redirect("/admin/ai?disconnected=1");
 }
