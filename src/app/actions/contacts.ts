@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { normalizeEmail, requireUser } from "@/lib/auth";
+import { accountEmails } from "@/lib/identities";
 import { encryptNullable } from "@/lib/crypto";
 import { contactAddedEmail, sendEmail } from "@/lib/email";
 import { dropClaim, revokeClaimLink, sendClaimInvite } from "@/lib/switch";
@@ -31,7 +32,7 @@ export async function saveContactAction(_prev: FormState, formData: FormData): P
   });
   if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors };
   const { name, email, personalMessage } = parsed.data;
-  if (email === user.email) return { fieldErrors: { email: ["This is your own email — add someone you trust instead."] } };
+  if ((await accountEmails(user)).includes(email)) return { fieldErrors: { email: ["This is your own email — add someone you trust instead."] } };
 
   const values = { name, email, personalMessage: encryptNullable(personalMessage) };
 

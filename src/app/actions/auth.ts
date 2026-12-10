@@ -2,10 +2,11 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
-import { db, schema } from "@/db";
 import { log } from "@/lib/log";
 import { consumeLoginToken, createLoginToken, endSession, normalizeEmail, startSession, startPage } from "@/lib/auth";
+import { requestPhoneSignIn, signInWithEmail, TooManyCodes, verifyPhoneSignIn } from "@/lib/identities";
+import { maskPhone, normalizeCode, normalizePhone } from "@/lib/identity-rules";
+import { phoneSignInAvailable } from "@/lib/messaging";
 import { appUrl } from "@/lib/config";
 import { loginEmail, sendEmail } from "@/lib/email";
 import { recordActivity } from "@/lib/switch";
@@ -62,15 +63,55 @@ export async function verifyLoginAction(formData: FormData) {
   }
   const { email, signupSource, signupCampaign, nextPath } = login;
 
-  // Attribution is only recorded when the account is created, never overwritten on later sign-ins.
-  await db.insert(schema.users).values({ email, signupSource, signupCampaign }).onConflictDoNothing({ target: schema.users.email });
-  const user = await db.query.users.findFirst({ where: eq(schema.users.email, email) });
-  if (!user) throw new Error("user upsert failed");
+  // The account this address belongs to (any of its verified addresses), or a new one. Attribution is only
+  // recorded when the account is created, never overwritten on later sign-ins.
+  const user = await signInWithEmail(email, { signupSource, signupCampaign });
 
   // Signing in proves you're alive (check-in mode). It never cancels a pending claim or a release.
   await recordActivity(user);
   await startSession(user.id);
   redirect(safeNextPath(nextPath) ?? startPage(user));
+}
+
+// ---------- signing in with a phone (code sent by WhatsApp) ----------
+
+export type PhoneLoginState = { error?: string; phone?: string; masked?: string };
+
+const PHONE_HINT = "Please enter your number with its country code, for example +351 912 345 678.";
+
+export async function requestPhoneLoginAction(_prev: PhoneLoginState, formData: FormData): Promise<PhoneLoginState> {
+  if (!phoneSignInAvailable()) return { error: "Signing in with a phone number isn't available right now. Please use your email address." };
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  if (!phone) return { error: PHONE_HINT };
+  try {
+    // Same answer whether or not the number is on an account, so the form can't reveal who uses Loose Ends.
+    if ((await requestPhoneSignIn(phone)) === "limited") return { error: "Too many codes were requested for this number. Please try again later, or use your email address." };
+  } catch {
+    return { error: "We couldn't send the code right now. Please try again in a moment, or use your email address." };
+  }
+  return { phone, masked: maskPhone(phone) };
+}
+
+export async function verifyPhoneLoginAction(_prev: PhoneLoginState, formData: FormData): Promise<PhoneLoginState> {
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  if (!phone) return { error: PHONE_HINT };
+  const state = { phone, masked: maskPhone(phone) };
+  const code = normalizeCode(String(formData.get("code") ?? ""));
+  if (!code) return { ...state, error: "Enter the 6-digit code from WhatsApp." };
+  let user;
+  try {
+    user = await verifyPhoneSignIn(phone, code);
+  } catch (err) {
+    if (err instanceof TooManyCodes) return { ...state, error: "Too many tries. Please wait a while, or sign in with your email address." };
+    throw err;
+  }
+  if (!user) {
+    log({ level: "warn", source: "auth", name: "auth.bad_code", message: "Wrong or expired phone sign-in code", route: "/login", method: "POST" });
+    return { ...state, error: "That code is wrong or has expired. Check the latest WhatsApp message, or ask for a new code." };
+  }
+  await recordActivity(user);
+  await startSession(user.id);
+  redirect(safeNextPath(formData.get("next")) ?? startPage(user));
 }
 
 export async function logoutAction() {

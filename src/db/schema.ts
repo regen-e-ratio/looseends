@@ -140,7 +140,62 @@ export const itemRecipients = pgTable(
   (t) => [primaryKey({ columns: [t.itemId, t.recipientId] })],
 );
 
+/**
+ * Ways to sign in to an account: its email addresses and phone numbers, all verified. An account is its user id,
+ * not an address: people can add addresses, change which one is primary (users.email, where receipts and
+ * renewal reminders go) and remove old ones. Every address is unique across all accounts.
+ */
+export const userIdentities = pgTable(
+  "user_identities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** email: a lower-case address; phone: E.164 (+ and digits), reached through a messaging app (WhatsApp). */
+    kind: text("kind").$type<"email" | "phone">().notNull(),
+    value: text("value").notNull(),
+    verifiedAt: tz("verified_at").notNull().defaultNow(),
+    lastUsedAt: tz("last_used_at"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("user_identities_kind_value_idx").on(t.kind, t.value), index("user_identities_user_idx").on(t.userId)],
+);
+
+/** A link emailed to an address someone wants to add to their account. Only its hash is stored. */
+export const emailVerifications = pgTable(
+  "email_verifications",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    expiresAt: tz("expires_at").notNull(),
+    usedAt: tz("used_at"),
+  },
+  (t) => [index("email_verifications_user_idx").on(t.userId)],
+);
+
+/**
+ * One-time codes sent to a phone through a messaging app: to sign in (purpose "login"), or to prove a phone
+ * belongs to the person adding it (purpose "verify"). Only a hash of the code is stored; few attempts allowed.
+ */
+export const phoneCodes = pgTable(
+  "phone_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    phone: text("phone").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    purpose: text("purpose").$type<"login" | "verify">().notNull(),
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    expiresAt: tz("expires_at").notNull(),
+    usedAt: tz("used_at"),
+  },
+  (t) => [index("phone_codes_phone_idx").on(t.phone, t.createdAt)],
+);
+
 export type User = typeof users.$inferSelect;
+export type UserIdentity = typeof userIdentities.$inferSelect;
 export type Recipient = typeof recipients.$inferSelect;
 export type ItemRow = typeof items.$inferSelect;
 

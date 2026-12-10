@@ -73,7 +73,8 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
     .select({ n: sql<number>`count(*)::int`, last: sql<Date | null>`max(${sessions.createdAt})` })
     .from(sessions)
     .where(and(eq(sessions.userId, u.id), gt(sessions.expiresAt, new Date())));
-  const addresses = [u.email, ...contacts.map((c) => c.email)];
+  const methods = await db.select().from(schema.userIdentities).where(eq(schema.userIdentities.userId, u.id)).orderBy(schema.userIdentities.createdAt);
+  const addresses = [...new Set([u.email, ...methods.filter((m) => m.kind === "email").map((m) => m.value), ...contacts.map((c) => c.email)])];
   const mails = await db
     .select({ id: emailLog.id, to: emailLog.to, kind: emailLog.kind, subject: emailLog.subject, status: emailLog.status, createdAt: emailLog.createdAt })
     .from(emailLog)
@@ -136,6 +137,18 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
               ["Source", u.signupSource ?? "direct / homepage"],
               ["Campaign", u.signupCampaign ?? "—"],
               ["Setup finished", fmt(u.onboardedAt)],
+              [
+                "Sign-in methods",
+                <ul key="m" className="space-y-0.5">
+                  {methods.map((m) => (
+                    <li key={m.id}>
+                      {m.kind === "email" ? "✉️" : "💬"} {m.value}
+                      {m.kind === "email" && m.value === u.email && <span className="text-xs text-teal-700"> · primary</span>}
+                      <span className="text-xs font-normal text-stone-500"> · last used {fmt(m.lastUsedAt)}</span>
+                    </li>
+                  ))}
+                </ul>,
+              ],
               ["Signed-in browsers", `${sess.n}${sess.last ? ` · latest ${fmt(new Date(sess.last))}` : ""}`],
               ["Vault items", String(vault.length)],
             ]}

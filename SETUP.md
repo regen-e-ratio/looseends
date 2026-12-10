@@ -127,7 +127,31 @@ The app keeps its own event log; there is no service to sign up for.
 ### Ad campaigns (nothing to set up)
 Back office → **Marketing** → **How to run a campaign** walks through a campaign step by step. In short: register the campaign, add one row per ad, paste each ad's tracking link into the ad platform, and enter what each ad spent once a week. Finish **7b** (payments live) before spending most of an ad budget: until then nobody can subscribe.
 
-## Step 9: (Optional) Let Claude read the back office
+## Step 9: (Optional) Sign-in by phone with WhatsApp
+Everyone can already add several email addresses to their account (Settings → Sign-in methods). Signing in with a phone number needs WhatsApp's business API, run by Meta. Until the variables below are set, the phone option simply doesn't appear. Meta charges for each code it delivers; the price depends on the recipient's country (Meta's "WhatsApp Business Platform pricing" page, *authentication* category).
+
+1. **App:** at https://developers.facebook.com → **My Apps → Create app** → type **Business**, linked to your Meta business portfolio. Add the **WhatsApp** product.
+2. **Number:** WhatsApp → **API Setup**. A free test number works at once, but only towards up to 5 numbers you list there: fine for trying it. For real use, **Add phone number**: a number that is *not* already used by a WhatsApp app (a new SIM or a landline works; it's verified by SMS or a call). Copy its **Phone number ID**.
+3. **Business verification** (Business settings → Security centre) lifts the low starting limit on messages a day; Meta takes a few days.
+4. **Template:** WhatsApp Manager → **Message templates → Create template**:
+   - Category **Authentication**, name `login_code`, language **English**.
+   - Code delivery: **Copy code**. Tick "Add security recommendation" and set the expiry to **10 minutes** (codes expire after 10 minutes).
+   - Submit. Authentication templates are usually approved within minutes.
+5. **Permanent token:** Business settings → **Users → System users → Add** (role Admin). **Assign assets**: the app and the WhatsApp account, full control. **Generate new token** for the app with the permissions `whatsapp_business_messaging` and `whatsapp_business_management`, and set it to never expire. Copy it: it's shown once.
+6. **Vercel** → Settings → Environment Variables (Production), then redeploy:
+
+   | Name | Value |
+   |---|---|
+   | `WHATSAPP_TOKEN` | the system user token (secret) |
+   | `WHATSAPP_PHONE_NUMBER_ID` | the Phone number ID from step 2 |
+   | `WHATSAPP_CODE_TEMPLATE` | *(optional)* the template name, if not `login_code` |
+   | `WHATSAPP_TEMPLATE_LANGUAGE` | *(optional)* the template's language code exactly as WhatsApp Manager shows it, if not `en` (e.g. `en_US`, `pt_PT`) |
+   | `WHATSAPP_API_VERSION` | *(optional)* Graph API version, default `v23.0`; raise it when Meta retires that version |
+7. **Check:** `/api/health` shows `"phoneSignIn": "whatsapp"`. Sign in, go to **Settings → Sign-in methods → Add a phone number**, type your number with its country code and the code you receive. Sign out, then sign in with **Phone (WhatsApp)**. If no message arrives, Back office → **Errors** shows Meta's reason (`identity.code_send_failed`).
+
+> Privacy: Meta receives the phone number and the code. The privacy notice already lists it as a processor "only if you add a phone number".
+
+## Step 10: (Optional) Let Claude read the back office
 Claude can look things up in the back office for you, such as "who signed up this week and from which ad?", "why didn't this user get their reminder?" or "what broke after yesterday's deploy?". It is **read-only**: it can't change, send or delete anything, and it never sees vault contents. Nothing to configure in Vercel; you only need Step 8.
 
 - **Claude Code:** run this once in a terminal:

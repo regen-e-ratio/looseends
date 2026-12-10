@@ -13,7 +13,9 @@ import {
   releasedNoticeEmail,
   reminderEmail,
   sendEmail,
+  type Email,
 } from "./email";
+import { accountEmails, identityHousekeeping } from "./identities";
 import { LIMITS, allow, assertUserEmailAllowed } from "./rate-limit";
 import { log } from "./log";
 import { DAY, SLACK_MS, evaluateSwitch, isClaimPending, releaseDate, type SwitchAction } from "./switch-rules";
@@ -62,9 +64,9 @@ export async function sendReminder(u: User, opts: { test?: boolean } = {}): Prom
   const link = `${appUrl()}/check-in?u=${u.id}&t=${token}`;
   if (isClaimPending(u) && u.claimRecipientId) {
     const claimant = await db.query.recipients.findFirst({ where: eq(recipients.id, u.claimRecipientId) });
-    await sendEmail(
+    await sendToOwner(u, (to) =>
       claimPendingEmail({
-        to: u.email,
+        to,
         name: u.name,
         claimantName: claimant?.name ?? "A trusted contact",
         link,
@@ -74,16 +76,28 @@ export async function sendReminder(u: User, opts: { test?: boolean } = {}): Prom
     );
     return;
   }
-  await sendEmail(
-    reminderEmail({
-      to: u.email,
-      name: u.name,
-      link,
-      releaseDate: releaseDate(u),
-      recipientCount: await recipientCount(u.id),
-      test: opts.test,
-    }),
+  const count = await recipientCount(u.id);
+  await sendToOwner(u, (to) =>
+    reminderEmail({ to, name: u.name, link, releaseDate: releaseDate(u), recipientCount: count, test: opts.test }),
   );
+}
+
+/**
+ * Sends an email to every verified address on the owner's account, so one full inbox or spam filter can't make
+ * them miss it. Succeeds when at least one address accepted it; throws when none did.
+ */
+async function sendToOwner(u: User, compose: (to: string) => Email): Promise<void> {
+  let delivered = 0;
+  let lastError: unknown = null;
+  for (const to of await accountEmails(u)) {
+    try {
+      await sendEmail(compose(to));
+      delivered++;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (!delivered) throw lastError ?? new Error("The account has no email address");
 }
 
 /**
@@ -391,7 +405,7 @@ export async function processUser(snapshot: Pick<User, "id">, now = new Date()):
         .returning();
       if (!released) return "none"; // the owner responded meanwhile
       const { sent } = await releaseToRecipients(released);
-      await sendEmail(releasedNoticeEmail({ to: u.email, count: sent, mode: u.switchMode })).catch((e) => console.error(e));
+      await sendToOwner(u, (to) => releasedNoticeEmail({ to, count: sent, mode: u.switchMode })).catch((e) => console.error(e));
       return action;
     }
     case "release_pending":
@@ -423,6 +437,7 @@ async function housekeeping() {
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await db.delete(rateLimits).where(lt(rateLimits.windowStart, new Date(Date.now() - 2 * DAY)));
   await db.delete(schema.emailLog).where(lt(schema.emailLog.createdAt, new Date(Date.now() - 180 * DAY)));
+  await identityHousekeeping();
 }
 
 const TIME_BUDGET_MS = 45_000;

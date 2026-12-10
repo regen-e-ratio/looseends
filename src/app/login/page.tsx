@@ -3,6 +3,7 @@ import { AuthShell } from "@/components/auth-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { LoginForm } from "./login-form";
 import { safeNextPath } from "@/lib/oauth";
+import { phoneSignInAvailable } from "@/lib/messaging";
 
 export const metadata = { title: "Sign in" };
 
@@ -19,7 +20,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if (next) attribution.next = next;
   return (
     <AuthShell>
-      <LoginForm attribution={attribution} />
+      <LoginForm attribution={attribution} phoneAvailable={phoneSignInAvailable()} />
     </AuthShell>
   );
 }

@@ -42,7 +42,10 @@ export default function TermsPage() {
       <h2>Your account</h2>
       <ul>
         <li>You must be at least 18 years old.</li>
-        <li>You sign in with links sent to your email address, so keep your email account secure.</li>
+        <li>
+          You sign in with links sent to the email addresses on your account, or with codes sent by WhatsApp to a phone number you
+          added. Anyone who controls one of them can sign in, so keep them secure and remove any you no longer use.
+        </li>
         <li>You are responsible for what you write, and for keeping it up to date.</li>
         <li>Never store passwords, PINs, seed phrases or private keys. Write where things are, not the secrets themselves.</li>
         <li>

@@ -138,6 +138,8 @@ await check("invalid sign-in, check-in and access links are rejected", async () 
   await page.getByRole("heading", { name: /no longer valid/ }).waitFor();
   await page.goto(`${BASE}/access/${"x".repeat(43)}`);
   await page.getByRole("heading", { name: /link isn.t valid/ }).waitFor();
+  await page.goto(`${BASE}/auth/confirm-email?token=bogus`);
+  await page.getByRole("heading", { name: /couldn.t add this address/ }).waitFor();
 });
 
 await check("no client-side errors", async () => assert.deepEqual(errors, []));

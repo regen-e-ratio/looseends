@@ -22,8 +22,8 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li>
-          <strong>Your account:</strong> your email address, your name if you give it, and your settings (check-in schedule,
-          release mode, and when you last checked in).
+          <strong>Your account:</strong> your email address, any other email addresses or phone numbers you add to sign in with,
+          your name if you give it, and your settings (check-in schedule, release mode, and when you last checked in).
         </li>
         <li>
           <strong>Your vault:</strong> what you write about your accounts, subscriptions, wishes and messages. It is encrypted
@@ -38,8 +38,9 @@ export default function PrivacyPage() {
           subscription updates Paddle sends us. We never see or store your card details: Paddle does.
         </li>
         <li>
-          <strong>Security data:</strong> sign-in links and session records, and a one-way hash of your IP address used to
-          stop abuse (we never store the IP address itself).
+          <strong>Security data:</strong> sign-in links and codes (only a one-way hash of each code), session records, when each
+          sign-in method was last used, and a one-way hash of your IP address used to stop abuse (we never store the IP address
+          itself).
         </li>
         <li>
           <strong>Emails we send:</strong> a copy of each email we send to you or your contacts, with the private links
@@ -65,6 +66,7 @@ export default function PrivacyPage() {
         <li>To keep the service secure and prevent abuse, and to understand which pages and campaigns work (our legitimate interests).</li>
         <li>To keep records the law requires, such as tax records, which Paddle keeps as merchant of record (legal obligation).</li>
         <li>To email you about your subscription, such as the reminder before each yearly renewal (our contract with you, and legal obligation).</li>
+        <li>To tell every address on your account when a sign-in method is added or removed, so a change you didn&apos;t make is noticed (our contract with you, and our legitimate interest in keeping accounts secure).</li>
       </ul>
       <p>We don&apos;t send marketing emails, and we don&apos;t use your data for automated decisions about you or for profiling.</p>
 
@@ -89,6 +91,10 @@ export default function PrivacyPage() {
         <li><strong>Neon</strong>: our database.</li>
         <li><strong>Resend</strong>: sending email.</li>
         <li>
+          <strong>Meta</strong> (WhatsApp), only if you add a phone number: sending your sign-in codes. WhatsApp receives your
+          phone number and the code, nothing else.
+        </li>
+        <li>
           <strong>Anthropic</strong> (Claude): an AI assistant we use, read-only, to help run the service and answer
           support questions. It can see account details (such as your email address and subscription status) but never
           the contents of your vault or your messages, which stay encrypted.
@@ -106,8 +112,8 @@ export default function PrivacyPage() {
       <h2>How long we keep it</h2>
       <p>
         We keep your data while you have an account. When you delete your account, your vault, contacts and account data are
-        deleted immediately, and disappear from database backups within 30 days. Sign-in links and abuse counters are deleted
-        within a few days, diagnostics after 14 days (error records after 90), and copies of the emails we sent after 180 days. Paddle keeps payment records for as long as tax law requires.
+        deleted immediately, and disappear from database backups within 30 days. A sign-in method you remove is deleted at once.
+        Sign-in links and codes and abuse counters are deleted within a few days, diagnostics after 14 days (error records after 90), and copies of the emails we sent after 180 days. Paddle keeps payment records for as long as tax law requires.
       </p>
 
       <h2>Cookies</h2>

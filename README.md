@@ -8,7 +8,7 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
 
 ## How it works
 
-1. **Sign in with email**: passwordless magic links. Signing up and signing in are the same flow.
+1. **Sign in**: passwordless. An account is its user id, reachable through several verified **sign-in methods** (`user_identities`, `src/lib/identities.ts`): up to 5 email addresses (magic links) and up to 2 phone numbers (a 6-digit code sent by WhatsApp, `src/lib/messaging.ts`). Signing up is by email, and signing up and signing in are the same flow. In Settings → Sign-in methods the owner adds an address (it's added only when its confirmation link is opened while signed in to the same account), adds a phone (type back the WhatsApp code), removes one, or picks the **primary** address (`users.email`: receipts, renewal reminders, the back-office admin check). Check-in reminders, claim notices and the released notice go to **every** email address on the account. Every change emails all the account's addresses. Phone sign-in is off in production until the `WHATSAPP_*` variables are set (SETUP.md).
    Accounts, the vault and contacts are **free**. A subscription (one plan, €39/$39 a year, Paddle checkout at `/subscribe`) is only needed to **turn the release switch on**.
    New subscribers then go through **onboarding** (`/onboarding`), until they finish or skip it (`users.onboarded_at`). It has 3 phases: (1) name, a message and one-tap subscriptions, plus audience-specific suggestions for people who arrived from an ad (`src/lib/onboarding.ts`); (2) trusted contacts, with no emails sent yet; (3) choose email check-ins or contacts claim, which switches it on and sends the matching emails. Progress is derived from saved data, so a reload resumes at the right phase.
 2. **Vault**: items of 8 kinds (subscription, bank, investment, crypto wallet, insurance, online account, other, message). Each item is just a name, one "how to find it" field (account email, last digits, policy number…) and free-text notes, with an ideas tooltip (`src/lib/items.ts`). Contents are encrypted with AES-256-GCM before being stored.
@@ -101,7 +101,8 @@ src/
     page.tsx                     homepage, the full pitch (marketing template, "home" config)
     for/[slug]/[variant]/        single-screen ad pages per audience (static); for/ = design gallery
     robots.ts, sitemap.ts        only / and /for/* are indexable
-    login/, auth/verify/         magic-link sign-in (GET shows a button; POST consumes the token, so email scanners can't burn it)
+    login/, auth/verify/         sign-in by email link or WhatsApp code (links: GET shows a button; POST consumes the token, so email scanners can't burn it)
+    auth/confirm-email/          confirms an email address added to an account (needs that account signed in; POST only)
     onboarding/                  first-time setup in 3 phases (vault, people, release mode)
     (app)/dashboard|vault|contacts|settings|preview   signed-in area (vault = one-page editor)
     check-in/                    one-click "I'm OK" from reminder emails
@@ -123,6 +124,8 @@ src/
     billing.ts                   Paddle API + webhook handling; billing-rules.ts = access levels, signatures, ordering (pure)
     admin.ts  admin-data.ts      back-office access (ADMIN_EMAILS), audit log; which tables/columns can be browsed and edited
     admin-queries.ts             read-only back-office queries shared by the pages and the MCP tools
+    identities.ts                sign-in methods: lookup, adding and confirming emails/phones, phone codes, security notices
+    messaging.ts                 WhatsApp Cloud API (sign-in codes only); identity-rules.ts = phone/code parsing (pure)
     log.ts  log-rules.ts         event log: record/log, error groups, retention; scrubbing and fingerprints (pure, tested)
     log-queries.ts  alerts.ts    reading the event log (pages, MCP, digest); hourly error alerts and the daily digest
     marketing.ts                 campaign results (visits, funnel, spend, costs) for the Marketing pages, digest and MCP
@@ -152,7 +155,7 @@ npm install
 npm run db:migrate
 npm run dev
 ```
-Emails (including sign-in links) are printed to the terminal when no email provider is configured.
+Emails (including sign-in links) are printed to the terminal when no email provider is configured, and phone sign-in codes are printed as `💬 [dev whatsapp] to=… code=…` when WhatsApp isn't configured.
 
 ### Changing the database schema
 Edit `src/db/schema.ts`, then run `npm run db:generate`, and commit the new file in `drizzle/`. It is applied on the next deploy.
@@ -187,11 +190,14 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
 
 ## Security notes
 - **Encryption at rest:** item contents and personal messages use AES-256-GCM, with the key derived from `ENCRYPTION_KEY`. Contacts' names and emails are not encrypted, because they're needed to send email.
+- **Sign-in methods:** an address or number is only added after it is proven (a link opened while signed in to the same account, or a WhatsApp code typed back), so nobody can attach someone else's address, or attach theirs to someone else's account. The primary address can't be removed, so an account always keeps a way in. Phone codes are 6 digits, valid 10 minutes, stored as hashes, and only the newest one works, with at most 5 tries per code and 10 a day per number. Asking for a code gives the same answer whether or not the number is registered.
 - **Tokens:** login, session, check-in, claim and access tokens are random 256-bit values. Only their SHA-256 hashes are stored; the check-in token is stored encrypted, so reminders can be re-sent.
 - **Authorization:** every server action checks the session, and every query is limited to the signed-in user's rows. Next.js checks the Origin header on server actions, which protects against CSRF.
 - **Back office:** every page and action calls `requireAdmin()` itself. The admin layout's check alone isn't enough, because a client-side navigation request renders a page without its layout; `scripts/check-admin-guard.mjs` (in `npm run test:unit`) and `e2e/admin.mjs` check this.
 - **Rate limits** (`src/lib/rate-limit.ts`, a Postgres `rate_limits` table):
   - Sign-in emails: per address, per client IP, and a site-wide limit.
+  - WhatsApp codes (they cost money): per number (5 an hour, 10 a day), per client IP, site-wide; wrong codes per number and per IP.
+  - Adding email addresses: 10 confirmation emails a day per account, on top of the daily email cap.
   - Emails a user can trigger (contact notifications, claim links, resends, test reminders): a daily cap.
   - Claims: a limit per trusted contact.
 - **Headers:**
@@ -215,6 +221,7 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
 ## Ideas for next iterations
 - Second factor for recipients (email code) before showing the vault
 - Optional "waiting period" after release, during which the owner gets one last chance
-- SMS / second-email check-in channels
+- Check-in reminders on WhatsApp too (the WhatsApp channel already exists for sign-in codes; reminders need their own approved "utility" template)
+- Telegram sign-in through a bot (Signal has no official business API)
 - Importing subscriptions from email (out of scope for v1)
 - Attachments (documents, photos)

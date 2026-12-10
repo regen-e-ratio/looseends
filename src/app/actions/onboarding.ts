@@ -6,6 +6,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { canTurnOnSwitch, normalizeEmail, requireUser } from "@/lib/auth";
+import { accountEmails } from "@/lib/identities";
 import { CLAIM_MIN_GRACE_DAYS, INTERVAL_OPTIONS, graceOptions } from "@/lib/config";
 import { contactAddedEmail, sendEmail } from "@/lib/email";
 import { ONBOARDING_KINDS } from "@/lib/onboarding";
@@ -86,8 +87,9 @@ export async function saveStepTwoAction(_prev: StepState, formData: FormData): P
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form." };
 
   const existing = await db.select({ email: recipients.email }).from(recipients).where(eq(recipients.userId, user.id));
-  const seen = new Set([user.email, ...existing.map((r) => r.email)]);
-  if (parsed.data.some((c) => c.email === user.email)) return { error: "Add someone you trust — not your own email address." };
+  const own = await accountEmails(user);
+  const seen = new Set([...own, ...existing.map((r) => r.email)]);
+  if (parsed.data.some((c) => own.includes(c.email))) return { error: "Add someone you trust — not your own email address." };
   const fresh = parsed.data.filter((c) => !seen.has(c.email) && seen.add(c.email));
   if (existing.length + fresh.length > 25) return { error: "You can add up to 25 people." };
 

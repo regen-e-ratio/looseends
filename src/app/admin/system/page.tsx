@@ -4,6 +4,7 @@ import { adminEmails, fmt, requireAdmin } from "@/lib/admin";
 import { checkoutSettings, webhookSecret } from "@/lib/billing";
 import { appUrl } from "@/lib/config";
 import { emailProvider } from "@/lib/email";
+import { messagingProvider } from "@/lib/messaging";
 import { adminClearRateLimitsAction, adminRunCronAction } from "@/app/actions/admin";
 import { Alert, Badge, Card, PageHeader } from "@/components/ui";
 import { DataTable, Dl, Td } from "@/components/admin/table";
@@ -55,6 +56,13 @@ export default async function AdminSystem({ searchParams }: PageProps<"/admin/sy
             ["Environment", process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown"],
             ["Email", <Check key="e" ok={provider !== "console"}>{provider}</Check>],
             ["Sender", process.env.EMAIL_FROM || "not set (onboarding@resend.dev)"],
+            [
+              "Phone sign-in (WhatsApp)",
+              <span key="ph">
+                {messagingProvider()}
+                <span className="font-normal text-stone-500"> · optional; set the WHATSAPP_* variables to turn it on (SETUP.md)</span>
+              </span>,
+            ],
             ["Payments", <Check key="p" ok={payments !== "off"}>{payments}</Check>],
             ["Paddle webhook secret", <Check key="w" ok={!!webhookSecret()}>{webhookSecret() ? "set" : "missing"}</Check>],
             ["Encryption key", <Check key="k" ok={(process.env.ENCRYPTION_KEY?.length ?? 0) >= 32}>{(process.env.ENCRYPTION_KEY?.length ?? 0) >= 32 ? "set" : "missing or short"}</Check>],

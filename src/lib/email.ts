@@ -16,7 +16,9 @@ export type EmailKind =
   | "claim_rejected"
   | "error_alert"
   | "daily_digest"
-  | "renewal_reminder";
+  | "renewal_reminder"
+  | "email_verification"
+  | "security_notice";
 
 export type Email = { kind: EmailKind; to: string; subject: string; html: string; text: string; replyTo?: string };
 
@@ -178,6 +180,39 @@ export function loginEmail(to: string, link: string): Email {
         p(`<span style="font-size:13px;color:#78716c">If you didn't request this, you can ignore this email.</span>`),
     ),
     text: `Sign in to ${APP_NAME}: ${link}\n\nThe link expires in 20 minutes. If you didn't request it, ignore this email.`,
+  };
+}
+
+/** Sent to an address someone wants to add to their account. It is only added once confirmed while signed in. */
+export function emailVerificationEmail(opts: { to: string; accountEmail: string; link: string }): Email {
+  return {
+    kind: "email_verification",
+    to: opts.to,
+    subject: `Confirm your email address for ${APP_NAME}`,
+    html: layout(
+      p(`Someone signed in to the ${esc(APP_NAME)} account of ${esc(opts.accountEmail)} asked to add this address as a way to sign in and to get check-in reminders.`) +
+        p("If that was you, confirm it with the button below while signed in to that account. The link expires in 24 hours.") +
+        button(opts.link, "Confirm this address") +
+        p(`<span style="font-size:13px;color:#78716c">If you didn't ask for this, ignore this email: the address won't be added.</span>`),
+    ),
+    text: `Someone signed in to the ${APP_NAME} account of ${opts.accountEmail} asked to add this address as a way to sign in and to get check-in reminders.\n\nIf that was you, confirm it while signed in to that account (the link expires in 24 hours):\n${opts.link}\n\nIf you didn't ask for this, ignore this email: the address won't be added.`,
+  };
+}
+
+/** Sent to every address on an account when its sign-in methods change, so an unexpected change is noticed. */
+export function securityNoticeEmail(opts: { to: string; name: string | null; change: string }): Email {
+  const link = `${appUrl()}/settings`;
+  return {
+    kind: "security_notice",
+    to: opts.to,
+    subject: `Your ${APP_NAME} sign-in methods changed`,
+    html: layout(
+      p(`Hi ${esc(opts.name || "there")},`) +
+        p(esc(opts.change)) +
+        p(`If this was you, there's nothing to do. If it wasn't, sign in, check your sign-in methods in Settings and write to ${esc(SUPPORT_EMAIL)}.`) +
+        button(link, "Review my sign-in methods"),
+    ),
+    text: `Hi ${opts.name || "there"},\n\n${opts.change}\n\nIf this was you, there's nothing to do. If it wasn't, sign in, check your sign-in methods in Settings (${link}) and write to ${SUPPORT_EMAIL}.`,
   };
 }
 

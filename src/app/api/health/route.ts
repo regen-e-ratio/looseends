@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appUrl } from "@/lib/config";
 import { emailProvider } from "@/lib/email";
+import { messagingProvider } from "@/lib/messaging";
 import { checkoutSettings, webhookSecret } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,8 @@ export async function GET() {
     cronSecret: Boolean(process.env.CRON_SECRET),
     emailProvider: emailProvider(),
     emailFrom: Boolean(process.env.EMAIL_FROM),
+    /** Phone sign-in codes: "whatsapp", or "off" until the WhatsApp variables are set (optional). */
+    phoneSignIn: messagingProvider(),
     appUrl: appUrl(),
     /** "sandbox" (test payments), "production", or "off" until the Paddle variables are set. */
     payments: checkoutSettings()?.environment ?? "off",

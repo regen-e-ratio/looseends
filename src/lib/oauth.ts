@@ -144,6 +144,8 @@ export function parseScope(raw: string | null | undefined): Scope[] {
 export function safeNextPath(v: unknown): string | null {
   if (typeof v !== "string" || v.length > 2000 || v.includes("\\") || v.startsWith("//")) return null;
   if (v.startsWith("/oauth/authorize?") || v === "/admin" || v.startsWith("/admin/")) return v;
+  // Confirming an address added to an account needs that account signed in.
+  if (v.startsWith("/auth/confirm-email?token=") || v === "/settings") return v;
   return null;
 }
 

@@ -6,6 +6,7 @@ import { checkoutSettings, webhookSecret } from "./billing";
 import { appUrl } from "./config";
 import { decryptNullable } from "./crypto";
 import { emailProvider, resendDeliveryStatus } from "./email";
+import { messagingProvider } from "./messaging";
 import { ITEM_KINDS } from "./items";
 import { isClaimPending, nextCheckInDue, releaseDate } from "./switch-rules";
 import { TABLES, columnsOf, display, tableConf } from "./admin-data";
@@ -15,7 +16,7 @@ import { TABLES, columnsOf, display, tableConf } from "./admin-data";
  * the same data computed the same way. Nothing here writes, and nothing decrypts vault contents or personal messages.
  */
 
-const { users, recipients, items, itemRecipients, sessions, emailLog, billingEvents, adminAudit } = schema;
+const { users, recipients, items, itemRecipients, sessions, emailLog, billingEvents, adminAudit, userIdentities } = schema;
 
 export const like = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 const ago = (days: number) => sql.raw(`now() - interval '${Math.max(0, Math.floor(days))} days'`);
@@ -43,7 +44,7 @@ export const USER_FILTERS = {
   },
 } satisfies Record<string, { label: string; where: SQL }>;
 export type UserFilter = keyof typeof USER_FILTERS;
-export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest", "renewal_reminder"] as const;
+export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest", "renewal_reminder", "email_verification", "security_notice"] as const;
 
 // ---------- overview ----------
 
@@ -133,6 +134,7 @@ export async function searchUsers(opts: { query?: string; filter?: UserFilter; l
         eq(users.billingCustomerId, q),
         eq(users.billingSubscriptionId, q),
         sql`exists (select 1 from ${recipients} where ${recipients.userId} = ${users.id} and ${recipients.email} ilike ${like(q)})`,
+        sql`exists (select 1 from ${userIdentities} where ${userIdentities.userId} = ${users.id} and ${userIdentities.value} ilike ${like(q.replace(/[\s()-]/g, ""))})`,
       )!,
     );
   }
@@ -153,10 +155,19 @@ export async function searchUsers(opts: { query?: string; filter?: UserFilter; l
   return { total, rows };
 }
 
-/** A user by id or email. */
+/** A user by id, or by any of their email addresses or phone numbers (phone in international form, e.g. +351…). */
 export async function findUser(idOrEmail: string) {
   const v = idOrEmail.trim();
-  return db.query.users.findFirst({ where: isUuid(v) ? eq(users.id, v.toLowerCase()) : eq(users.email, v.toLowerCase()) });
+  if (isUuid(v)) return db.query.users.findFirst({ where: eq(users.id, v.toLowerCase()) });
+  const byPrimary = await db.query.users.findFirst({ where: eq(users.email, v.toLowerCase()) });
+  if (byPrimary) return byPrimary;
+  const [row] = await db
+    .select({ user: users })
+    .from(userIdentities)
+    .innerJoin(users, eq(users.id, userIdentities.userId))
+    .where(eq(userIdentities.value, v.startsWith("+") ? v.replace(/[\s()-]/g, "") : v.toLowerCase()))
+    .limit(1);
+  return row?.user;
 }
 
 type UserRow = typeof users.$inferSelect;
@@ -174,10 +185,12 @@ export async function userDetail(u: UserRow) {
     .select({ n: sql<number>`count(*)::int`, last: sql<string | null>`max(${sessions.createdAt})` })
     .from(sessions)
     .where(and(eq(sessions.userId, u.id), sql`${sessions.expiresAt} > now()`));
+  const methods = await db.select().from(userIdentities).where(eq(userIdentities.userId, u.id)).orderBy(userIdentities.createdAt);
+  const ownAddresses = new Set([u.email, ...methods.filter((m) => m.kind === "email").map((m) => m.value)]);
   const emails = await db
     .select({ id: emailLog.id, to: emailLog.to, kind: emailLog.kind, subject: emailLog.subject, status: emailLog.status, createdAt: emailLog.createdAt })
     .from(emailLog)
-    .where(inArray(emailLog.to, [u.email, ...contacts.map((c) => c.email)]))
+    .where(inArray(emailLog.to, [...ownAddresses, ...contacts.map((c) => c.email)]))
     .orderBy(desc(emailLog.createdAt))
     .limit(30);
   const payments = await db
@@ -206,6 +219,14 @@ export async function userDetail(u: UserRow) {
       finishedSetupAt: u.onboardedAt,
       activeSessions: sess.n,
       latestSignIn: sess.last,
+      /** Every way this account can sign in; the primary email gets receipts and renewal reminders. */
+      signInMethods: methods.map((m) => ({
+        kind: m.kind,
+        value: m.value,
+        primary: m.kind === "email" && m.value === u.email,
+        addedAt: m.createdAt,
+        lastUsedToSignIn: m.lastUsedAt,
+      })),
     },
     subscription: {
       status: u.billingStatus,
@@ -251,7 +272,7 @@ export async function userDetail(u: UserRow) {
       createdAt: it.createdAt,
       updatedAt: it.updatedAt,
     })),
-    recentEmails: emails.map((m) => ({ ...m, to: m.to === u.email ? "the user" : m.to })),
+    recentEmails: emails.map((m) => ({ ...m, to: ownAddresses.has(m.to) ? (m.to === u.email ? "the user" : `the user (${m.to})`) : m.to })),
     paddleEvents: payments,
     backOfficeChanges: changes.map((a) => ({ at: a.at, by: a.adminEmail, action: a.action, details: a.details })),
   };
@@ -438,6 +459,8 @@ export async function systemStatus() {
     siteUrl: appUrl(),
     environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? "unknown",
     email: { provider: emailProvider(), senderConfigured: Boolean(process.env.EMAIL_FROM) },
+    /** WhatsApp codes for phone sign-in: "whatsapp", "console" (codes in the server log, development) or "off". */
+    phoneSignIn: messagingProvider(),
     payments: { mode: checkoutSettings()?.environment ?? "off", webhookSecretSet: Boolean(webhookSecret()) },
     encryptionKeySet: (process.env.ENCRYPTION_KEY?.length ?? 0) >= 32,
     cronSecretSet: Boolean(process.env.CRON_SECRET),

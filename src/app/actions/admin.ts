@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { audit, requireAdmin } from "@/lib/admin";
 import { InvalidValue, columnsOf, display, parseValue, tableConf } from "@/lib/admin-data";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/switch";
 import type { User } from "@/db/schema";
 import { revokeGrant } from "@/lib/oauth";
+import { accountEmails } from "@/lib/identities";
 
 const { users, recipients } = schema;
 
@@ -153,8 +154,9 @@ export async function adminDeleteUserAction(_prev: AdminFormState, formData: For
       return { error: `Paddle couldn't cancel the subscription, so nothing was deleted: ${err instanceof Error ? err.message : String(err)}` };
     }
   }
+  const addresses = await accountEmails(u);
   await db.delete(users).where(eq(users.id, u.id));
-  await db.delete(schema.loginTokens).where(eq(schema.loginTokens.email, u.email));
+  await db.delete(schema.loginTokens).where(inArray(schema.loginTokens.email, addresses));
   await audit(admin, "user.delete", { id: u.id, email: u.email }, { billingSubscriptionId: u.billingSubscriptionId });
   revalidatePath("/admin", "layout");
   redirect("/admin/users?deleted=1");

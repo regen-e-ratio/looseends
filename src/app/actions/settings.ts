@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canTurnOnSwitch, endSession, requireUser } from "@/lib/auth";
 import {
@@ -20,6 +20,7 @@ import { assertUserEmailAllowed, RateLimited } from "@/lib/rate-limit";
 import { oneLineName } from "@/lib/validation";
 import { cancelSubscriptionNow } from "@/lib/billing";
 import { log } from "@/lib/log";
+import { accountEmails } from "@/lib/identities";
 
 const { users, recipients } = schema;
 
@@ -116,8 +117,10 @@ export async function deleteAccountAction(_prev: FormState, formData: FormData):
       return { error: "We couldn't cancel your subscription just now, so nothing was deleted. Please try again in a few minutes." };
     }
   }
+  // Unused sign-in links for any of the account's addresses go too (sign-in methods go with the account).
+  const addresses = await accountEmails(user);
   await db.delete(users).where(eq(users.id, user.id));
-  await db.delete(schema.loginTokens).where(eq(schema.loginTokens.email, user.email));
+  await db.delete(schema.loginTokens).where(inArray(schema.loginTokens.email, addresses));
   await endSession();
   redirect("/?deleted=1");
 }
