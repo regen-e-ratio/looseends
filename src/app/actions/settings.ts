@@ -16,7 +16,7 @@ import {
 } from "@/lib/switch";
 import { CLAIM_MIN_GRACE_DAYS, INTERVAL_OPTIONS, graceOptions } from "@/lib/config";
 import type { FormState } from "./vault";
-import { assertUserEmailAllowed, RateLimited } from "@/lib/rate-limit";
+import { RateLimited, TOO_MANY_WRITES, writeAllowed } from "@/lib/rate-limit";
 import { oneLineName } from "@/lib/validation";
 import { cancelSubscriptionNow } from "@/lib/billing";
 import { log } from "@/lib/log";
@@ -27,6 +27,7 @@ const { users, recipients } = schema;
 
 export async function saveNameAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const name = oneLineName().safeParse(formData.get("name") ?? "");
   if (!name.success) return { fieldErrors: { name: ["Please enter your name."] } };
   await db.update(users).set({ name: name.data }).where(eq(users.id, user.id));
@@ -38,6 +39,7 @@ export type SwitchFormState = FormState & { ok?: boolean; message?: string };
 
 export async function saveSwitchAction(_prev: SwitchFormState, formData: FormData): Promise<SwitchFormState> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const enabled = formData.get("enabled") === "on";
   const mode = formData.get("mode") === "claim" ? "claim" : "checkin";
   const interval = Number(formData.get("interval"));
@@ -81,7 +83,6 @@ export async function saveSwitchAction(_prev: SwitchFormState, formData: FormDat
 export async function sendTestReminderAction(): Promise<SwitchFormState> {
   const user = await requireUser();
   try {
-    await assertUserEmailAllowed(user.id);
     await sendReminder(user, { test: true });
   } catch (err) {
     if (err instanceof RateLimited) return { error: err.message };

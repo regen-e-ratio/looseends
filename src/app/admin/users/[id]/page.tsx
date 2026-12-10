@@ -7,13 +7,16 @@ import { ITEM_KINDS } from "@/lib/items";
 import { accessLevel } from "@/lib/billing-rules";
 import { nextCheckInDue, releaseDate } from "@/lib/switch-rules";
 import { adminContactAction, adminUserAction } from "@/app/actions/admin";
-import { Alert, Card } from "@/components/ui";
+import { Alert, Badge, Card } from "@/components/ui";
 import { DataTable, Dl, Td } from "@/components/admin/table";
 import { BillingBadge, EmailStatusBadge, SwitchBadge } from "@/components/admin/badges";
 import { OpButton } from "@/components/admin/op-button";
 import { EventTable } from "@/components/admin/events";
 import { userEvents } from "@/lib/log-queries";
 import { DeleteUserForm } from "@/components/admin/delete-user-form";
+import { SuspendUserForm } from "@/components/admin/suspend-user-form";
+import { DAY_SECONDS, KEYS, PERSONAL, userEmailLimit } from "@/lib/budget-rules";
+import { peek } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +33,8 @@ const DONE: Record<string, string> = {
   resync_billing: "Subscription re-read from Paddle.",
   cancel_subscription: "Subscription cancelled in Paddle.",
   sign_out_all: "Signed out everywhere.",
+  suspend: "Account suspended: signed out everywhere, and its release switch is paused.",
+  unsuspend: "Suspension lifted. The check-in schedule starts again from today.",
   contact_delete: "Contact deleted.",
   contact_resend_claim: "Claim link sent to the contact.",
   contact_revoke_claim: "The contact's claim link no longer works.",
@@ -111,6 +116,7 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{u.email}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-stone-600">
             {u.name && <span>{u.name}</span>}
+            {u.suspendedAt && <Badge tone="red">Suspended</Badge>}
             <SwitchBadge user={u} />
             <BillingBadge status={u.billingStatus} />
           </div>
@@ -127,6 +133,12 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
         </Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
+      {u.suspendedAt && (
+        <Alert tone="danger">
+          <strong>Suspended</strong> since {fmt(u.suspendedAt)}: {u.suspendedReason}. They can&apos;t sign in or send anything, and their release switch is
+          paused (no reminders, nothing released).
+        </Alert>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Account">
@@ -150,6 +162,8 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
                 </ul>,
               ],
               ["Signed-in browsers", `${sess.n}${sess.last ? ` · latest ${fmt(new Date(sess.last))}` : ""}`],
+              ["Emails they triggered today", `${await peek(KEYS.userEmails(u.id), DAY_SECONDS)} of ${userEmailLimit(accessLevel(u))}`],
+              ["Changes in the last hour", `${await peek(KEYS.writes(u.id), 3600)} of ${PERSONAL.writesPerHour}`],
               ["Vault items", String(vault.length)],
             ]}
           />
@@ -392,6 +406,22 @@ export default async function AdminUser({ params, searchParams }: PageProps<"/ad
         }
       >
         <EventTable rows={await userEvents(u.id, 15)} showUser={false} />
+      </Section>
+
+      <Section title={u.suspendedAt ? "Suspension" : "Suspend account"}>
+        {u.suspendedAt ? (
+          <OpButton action={adminUserAction} fields={op("unsuspend")} confirm="Lift the suspension? Their check-in schedule restarts from today.">
+            Lift the suspension
+          </OpButton>
+        ) : (
+          <>
+            <p className="mb-4 text-sm text-stone-600">
+              For abuse. Signs them out everywhere; they can&apos;t sign in or make us send anything, and their release switch is paused (no reminders,
+              nothing released) until you lift it. Their subscription isn&apos;t touched: cancel it above if needed.
+            </p>
+            <SuspendUserForm userId={u.id} />
+          </>
+        )}
       </Section>
 
       <Section title="Delete account">

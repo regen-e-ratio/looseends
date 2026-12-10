@@ -7,6 +7,9 @@ import { appUrl } from "./config";
 import { decryptNullable } from "./crypto";
 import { emailProvider, resendDeliveryStatus } from "./email";
 import { messagingProvider } from "./messaging";
+import { budgetUsage } from "./budget";
+import { DAY_SECONDS, KEYS, userEmailLimit } from "./budget-rules";
+import { peek } from "./rate-limit";
 import { ITEM_KINDS } from "./items";
 import { isClaimPending, nextCheckInDue, releaseDate } from "./switch-rules";
 import { TABLES, columnsOf, display, tableConf } from "./admin-data";
@@ -36,6 +39,7 @@ export const USER_FILTERS = {
   ended: { label: "Subscription ended", where: inArray(users.billingStatus, ["canceled", "paused"]) },
   never_paid: { label: "Never subscribed", where: eq(users.billingStatus, "none") },
   switch_on: { label: "Switch on", where: eq(users.switchEnabled, true) },
+  suspended: { label: "Suspended", where: isNotNull(users.suspendedAt) },
   warning: { label: "Reminding / claim pending", where: and(eq(users.switchEnabled, true), eq(users.switchStatus, "warning"))! },
   triggered: { label: "Released", where: eq(users.switchStatus, "triggered") },
   ready_unpaid: {
@@ -44,7 +48,7 @@ export const USER_FILTERS = {
   },
 } satisfies Record<string, { label: string; where: SQL }>;
 export type UserFilter = keyof typeof USER_FILTERS;
-export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest", "renewal_reminder", "email_verification", "security_notice"] as const;
+export const EMAIL_KINDS = ["login", "reminder", "release", "released_notice", "contact_added", "claim_invite", "claim_pending", "claim_rejected", "error_alert", "daily_digest", "renewal_reminder", "email_verification", "security_notice", "limit_alert"] as const;
 
 // ---------- overview ----------
 
@@ -219,6 +223,8 @@ export async function userDetail(u: UserRow) {
       finishedSetupAt: u.onboardedAt,
       activeSessions: sess.n,
       latestSignIn: sess.last,
+      suspended: u.suspendedAt ? { since: u.suspendedAt, reason: u.suspendedReason } : null,
+      emailsTriggeredToday: { count: await peek(KEYS.userEmails(u.id), DAY_SECONDS), limit: userEmailLimit(accessLevel(u)) },
       /** Every way this account can sign in; the primary email gets receipts and renewal reminders. */
       signInMethods: methods.map((m) => ({
         kind: m.kind,
@@ -461,6 +467,8 @@ export async function systemStatus() {
     email: { provider: emailProvider(), senderConfigured: Boolean(process.env.EMAIL_FROM) },
     /** WhatsApp codes for phone sign-in: "whatsapp", "console" (codes in the server log, development) or "off". */
     phoneSignIn: messagingProvider(),
+    /** Today's use of each daily budget (resets at midnight UTC). */
+    budgetsToday: await budgetUsage(),
     payments: { mode: checkoutSettings()?.environment ?? "off", webhookSecretSet: Boolean(webhookSecret()) },
     encryptionKeySet: (process.env.ENCRYPTION_KEY?.length ?? 0) >= 32,
     cronSecretSet: Boolean(process.env.CRON_SECRET),

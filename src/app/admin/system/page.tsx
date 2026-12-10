@@ -5,6 +5,8 @@ import { checkoutSettings, webhookSecret } from "@/lib/billing";
 import { appUrl } from "@/lib/config";
 import { emailProvider } from "@/lib/email";
 import { messagingProvider } from "@/lib/messaging";
+import { budgetUsage } from "@/lib/budget";
+import { BUDGET_ENV, PERSONAL } from "@/lib/budget-rules";
 import { adminClearRateLimitsAction, adminRunCronAction } from "@/app/actions/admin";
 import { Alert, Badge, Card, PageHeader } from "@/components/ui";
 import { DataTable, Dl, Td } from "@/components/admin/table";
@@ -35,6 +37,19 @@ export default async function AdminSystem({ searchParams }: PageProps<"/admin/sy
     .limit(30);
   const [migrations] = (await db.execute(sql`select count(*)::int as n from drizzle.__drizzle_migrations`).catch(() => [{ n: null }])) as unknown as { n: number | null }[];
   const runs = await cronRuns(14);
+  const usage = await budgetUsage();
+  const envOf: Record<string, string> = {
+    signin_emails: BUDGET_ENV.signinEmailsPerDay,
+    user_emails: BUDGET_ENV.userEmailsPerDay,
+    system_emails: BUDGET_ENV.systemEmailsAlert,
+    phone_codes: BUDGET_ENV.phoneCodesPerDay,
+    events: BUDGET_ENV.eventsPerDay,
+  };
+  // The accounts that triggered the most emails today (counters are keyed by user id).
+  const topSenders = (await db.execute(
+    sql`select r.count, u.id, u.email from ${schema.rateLimits} r join ${schema.users} u on r.key = 'mail:user:' || u.id::text
+        where r.window_start = date_trunc('day', now() at time zone 'utc') at time zone 'utc' order by r.count desc limit 5`,
+  )) as unknown as { count: number; id: string; email: string }[];
   const stats = await eventStats();
   const vitals = await webVitals(7);
   let ran: unknown = null;
@@ -72,6 +87,49 @@ export default async function AdminSystem({ searchParams }: PageProps<"/admin/sy
             ["Back-office admins", adminEmails().join(", ")],
           ]}
         />
+      </Card>
+
+      <Card>
+        <h2 className="mb-1 text-lg font-semibold">Daily limits</h2>
+        <p className="mb-4 text-sm text-stone-600">
+          What anyone can make the app send or store today (resets at midnight UTC). At 80% and at the limit, admins get an email. Reminders and
+          releases are never blocked: their row only warns. Change a limit with the variable shown, in Vercel.
+        </p>
+        <DataTable head={["Today", "Used", "Limit", "Variable"]} empty={false}>
+          {usage.map((b) => {
+            const pct = b.limit ? b.used / b.limit : 0;
+            return (
+              <tr key={b.name}>
+                <Td>{b.label}</Td>
+                <Td className="tabular-nums">
+                  <Badge tone={pct >= 1 ? "red" : pct >= 0.8 ? "amber" : "green"}>{b.used}</Badge>
+                </Td>
+                <Td className="tabular-nums">{b.limit ?? "—"}</Td>
+                <Td>
+                  <code className="text-xs">{envOf[b.name]}</code>
+                </Td>
+              </tr>
+            );
+          })}
+        </DataTable>
+        <p className="mt-4 text-sm text-stone-600">
+          Per person: {PERSONAL.userEmailsFree} emails a day without a subscription, {PERSONAL.userEmailsMember} with one, {PERSONAL.userEmailsPerIp} for
+          all accounts on one network; {PERSONAL.signinPerAddress} sign-in emails a day to one address; {PERSONAL.writesPerHour} changes an hour.
+        </p>
+        {topSenders.length > 0 && (
+          <div className="mt-3 text-sm">
+            <span className="text-stone-500">Most emails triggered today: </span>
+            {topSenders.map((t, i) => (
+              <span key={t.id}>
+                {i > 0 && " · "}
+                <a href={`/admin/users/${t.id}`} className="text-teal-700 hover:underline">
+                  {t.email}
+                </a>{" "}
+                ({t.count})
+              </span>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card>

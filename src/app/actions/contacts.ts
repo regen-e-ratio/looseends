@@ -9,12 +9,12 @@ import { accountEmails } from "@/lib/identities";
 import { encryptNullable } from "@/lib/crypto";
 import { contactAddedEmail, sendEmail } from "@/lib/email";
 import { dropClaim, revokeClaimLink, sendClaimInvite } from "@/lib/switch";
-import { assertUserEmailAllowed, RateLimited } from "@/lib/rate-limit";
+import { RateLimited, TOO_MANY_WRITES, writeAllowed } from "@/lib/rate-limit";
+import { MAX_CONTACTS } from "@/lib/config";
 import { oneLineName } from "@/lib/validation";
 import type { FormState } from "./vault";
 
 const { recipients } = schema;
-const MAX_CONTACTS = 25;
 
 const contactSchema = z.object({
   name: oneLineName("Please enter a name"),
@@ -24,6 +24,7 @@ const contactSchema = z.object({
 
 export async function saveContactAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const id = String(formData.get("id") ?? "") || null;
   const parsed = contactSchema.safeParse({
     name: formData.get("name"),
@@ -68,29 +69,32 @@ export async function saveContactAction(_prev: FormState, formData: FormData): P
   const [row] = await db.insert(recipients).values({ ...values, userId: user.id }).returning();
 
   let notifyFailed = false;
+  let limited = false;
   if (claimMode) {
     // In claim mode every contact must have their personal "request access" link.
     try {
       await sendClaimInvite(user, row);
     } catch (err) {
-      console.error("claim invite failed", err);
+      if (err instanceof RateLimited) limited = true;
+      else console.error("claim invite failed", err);
       notifyFailed = true;
     }
   } else if (formData.get("notify") === "on") {
     try {
-      await assertUserEmailAllowed(user.id);
-      await sendEmail(contactAddedEmail({ to: email, recipientName: name, ownerName: user.name || user.email, ownerEmail: user.email }));
+      await sendEmail(contactAddedEmail({ to: email, recipientName: name, ownerName: user.name || user.email, ownerEmail: user.email }), { by: user });
       await db.update(recipients).set({ notifiedAt: new Date() }).where(eq(recipients.id, row.id));
     } catch (err) {
-      console.error("contact notification failed", err);
+      if (err instanceof RateLimited) limited = true;
+      else console.error("contact notification failed", err);
       notifyFailed = true;
     }
   }
-  redirect(`/contacts?saved=1${notifyFailed ? "&notifyFailed=1" : ""}`);
+  redirect(`/contacts?saved=1${limited ? "&limited=1" : notifyFailed ? "&notifyFailed=1" : ""}`);
 }
 
 export async function deleteContactAction(formData: FormData) {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) redirect("/contacts?busy=1");
   const id = String(formData.get("id") ?? "");
   const deleted = await db.delete(recipients).where(and(eq(recipients.id, id), eq(recipients.userId, user.id))).returning({ id: recipients.id });
   // Removing the person who made a pending claim cancels that claim.

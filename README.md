@@ -29,11 +29,11 @@ A private "dead man's switch" vault. People record their subscriptions, bank acc
 
 7. **Back office** (`/admin`, for the addresses in `ADMIN_EMAILS`; a 404 for everyone else). Every change is recorded in an audit log (`admin_audit`).
    - **Overview**: sign-ups, subscribers, switches, releases, emails and Paddle problems; switches that need attention.
-   - **Users**: search (also by a contact's email or a Paddle id) and filters. A user's page shows the account, subscription, release switch, contacts, vault items (kinds and sharing only: **contents are never decrypted**), emails, Paddle events and back-office changes. Operations: turn the switch on for free / off, record a check-in, revoke & reset a release, run the daily check for them, send a test reminder, re-read or cancel the subscription in Paddle, sign out everywhere, manage contacts' claim links, delete the account (cancels Paddle first).
+   - **Users**: search (also by a contact's email or a Paddle id) and filters. A user's page shows the account, subscription, release switch, contacts, vault items (kinds and sharing only: **contents are never decrypted**), emails, Paddle events and back-office changes. Operations: turn the switch on for free / off, record a check-in, revoke & reset a release, run the daily check for them, send a test reminder, re-read or cancel the subscription in Paddle, sign out everywhere, manage contacts' claim links, suspend the account (for abuse: signs them out, blocks sign-in and pauses their switch, until lifted), delete the account (cancels Paddle first). It also shows how many emails they triggered today and how many changes they made in the last hour.
    - **Emails**: every email sent (`email_log`, written by `sendEmail`), with the message. Secret links are redacted before storing and the bodies are encrypted; kept 180 days. With a full-access Resend key, an email's page shows its live delivery status.
    - **Payments**: every verified Paddle webhook (`billing_events`) with its payload and what the app did with it.
    - **Database**: every table, searchable, row by row; whitelisted fields are editable with type checks (`src/lib/admin-data.ts`). Encrypted columns and token hashes are never shown.
-   - **System**: configuration checks, run the daily job now, reset rate limits.
+   - **System**: configuration checks, today's use of every daily limit (and who triggered the most emails), run the daily job now, reset rate limits.
    - **Errors** and **Logs**: see section 9.
    - **AI access**: connect Claude (Claude Code or the Claude apps) to a **read-only** MCP server at `/api/mcp`, and see or disconnect connected apps and what they looked up.
 
@@ -175,6 +175,8 @@ SERVER_LOG=/tmp/server.log node e2e/admin.mjs
 SERVER_LOG=/tmp/server.log node e2e/mcp.mjs     # MCP server + OAuth: discovery, consent, PKCE, refresh rotation, revocation, tools
 SERVER_LOG=/tmp/server.log CRON_SECRET=... node e2e/observability.mjs   # errors, groups, alerts, digest, telemetry (clears the event log)
 SERVER_LOG=/tmp/server.log node e2e/marketing.mjs   # campaigns, ads, links, visits, sign-up attribution, spend, advice
+SERVER_LOG=/tmp/server.log node e2e/sign-in-methods.mjs   # several emails and phones per account, WhatsApp codes
+SERVER_LOG=/tmp/server.log CRON_SECRET=... node e2e/limits.mjs   # every daily limit, alerts, suspension (resets rate_limits)
 ```
 
 ### Ad pages fit on one screen
@@ -194,12 +196,17 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
 - **Tokens:** login, session, check-in, claim and access tokens are random 256-bit values. Only their SHA-256 hashes are stored; the check-in token is stored encrypted, so reminders can be re-sent.
 - **Authorization:** every server action checks the session, and every query is limited to the signed-in user's rows. Next.js checks the Origin header on server actions, which protects against CSRF.
 - **Back office:** every page and action calls `requireAdmin()` itself. The admin layout's check alone isn't enough, because a client-side navigation request renders a page without its layout; `scripts/check-admin-guard.mjs` (in `npm run test:unit`) and `e2e/admin.mjs` check this.
-- **Rate limits** (`src/lib/rate-limit.ts`, a Postgres `rate_limits` table):
-  - Sign-in emails: per address, per client IP, and a site-wide limit.
-  - WhatsApp codes (they cost money): per number (5 an hour, 10 a day), per client IP, site-wide; wrong codes per number and per IP.
-  - Adding email addresses: 10 confirmation emails a day per account, on top of the daily email cap.
-  - Emails a user can trigger (contact notifications, claim links, resends, test reminders): a daily cap.
-  - Claims: a limit per trusted contact.
+- **Limits against abuse** (rules in `src/lib/budget-rules.ts`, unit-tested; counters in a Postgres `rate_limits` table, so they hold across serverless instances). Daily limits reset at midnight UTC.
+  - **Every email is counted before it is sent** (`spendEmail` in `src/lib/budget.ts`, called by `sendEmail`), so a new feature can't forget. Emails come from three pools:
+    - *Sign-in links* (anyone can ask): 500 a day site-wide; per address 5 per 15 minutes and 10 a day; per network 20 an hour and 60 a day.
+    - *Emails a signed-in person triggers* (contact notifications, claim links, test reminders, confirmation links): 30 a day per account without a subscription, 100 with one, 150 for all accounts on one network, 500 a day site-wide. A test reminder counts once per address it goes to.
+    - *System emails* (check-in reminders, releases, notices, alerts): never blocked, because the service depends on them; above 500 a day the admins are told something may be looping.
+  - **WhatsApp codes** (they cost money): per number 5 an hour and 10 a day, per network 20 an hour and 30 a day, 100 a day site-wide. Wrong codes per number and per network. An unknown number gets the same answer and the same limits, and costs nothing.
+  - **Changes**: 300 saves or deletes an hour per account (vault, contacts, settings, setup). Checking in, rejecting a claim and deleting the account are never limited. Sign-in method changes (each one emails every address): 10 a day.
+  - **Storage**: 500 vault items and 25 contacts per account (the guided setup counts too). The event log keeps 20,000 rows a day; past that only the daily job's records are kept, plus one marker row. Landing-page visits: past 300 new tracking-value combinations a day, visits are still counted, without their tracking values. OAuth client registration: per network and 200 a day site-wide. Billing portal: 30 an hour per account.
+  - **Alerts**: at 80% and at 100% of a site-wide limit, and when an account hits its email limit, `ADMIN_EMAILS` get an email (at most one an hour per limit). The daily digest lists yesterday's use. Site-wide limits can be changed with environment variables (`.env.example`, SETUP.md step 8).
+  - **Suspension**: an admin can suspend an account from its back-office page. Its sessions end, sign-in links and phone codes don't open it, it can't trigger emails, and its release switch is paused until the suspension is lifted.
+  - Claims: 3 a day per trusted contact.
 - **Headers:**
   - `Content-Security-Policy`: same-origin only; `frame-ancestors 'none'`, except the ad pages, which the `/for` gallery frames.
   - Also `X-Frame-Options`, `Referrer-Policy: no-referrer`, `nosniff`, and `noindex` on private pages.
@@ -225,3 +232,5 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
 - Telegram sign-in through a bot (Signal has no official business API)
 - Importing subscriptions from email (out of scope for v1)
 - Attachments (documents, photos)
+- A human check (Cloudflare Turnstile) on the sign-in form, so scripts can't use up the sign-in email limit for everyone
+- "Sign out other devices" in Settings (today only the back office can end someone's sessions)

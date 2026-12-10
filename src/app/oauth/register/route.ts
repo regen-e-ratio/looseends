@@ -1,5 +1,7 @@
 import { registerClient } from "@/lib/oauth";
 import { json, limit, oauthErrorResponse, preflight } from "@/lib/oauth-http";
+import { allow } from "@/lib/rate-limit";
+import { OAuthProblem } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
 
@@ -7,6 +9,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   try {
     await limit("register", 20, 3600);
+    // Each registration is a stored row (unused ones are deleted after a day): a site-wide cap too.
+    if (!(await allow("oauth:register:global", 200, 86_400))) throw new OAuthProblem("slow_down", "Too many registrations today. Try again tomorrow.", 429);
     let body: unknown;
     try {
       body = JSON.parse((await req.text()).slice(0, 20_000));

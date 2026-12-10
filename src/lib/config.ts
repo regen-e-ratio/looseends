@@ -40,11 +40,15 @@ export const PLAN = {
   includes: [
     "Your release switch: check-in reminders, or let your contacts claim",
     "Your vault delivered to the right people, each seeing only what you chose",
-    "Unlimited accounts, subscriptions, wallets, messages and contacts",
+    "Up to 500 accounts, subscriptions, wallets and messages, and 25 trusted contacts",
     "Encrypted, private, never sold or shared",
   ],
   refundDays: 14,
 } as const;
+
+/** Size limits per account (the plan's feature list above states them). */
+export const MAX_ITEMS = 500;
+export const MAX_CONTACTS = 25;
 
 export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || "support@looseends.life";
 

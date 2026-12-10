@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { canTurnOnSwitch, normalizeEmail, requireUser } from "@/lib/auth";
@@ -12,7 +12,8 @@ import { contactAddedEmail, sendEmail } from "@/lib/email";
 import { ONBOARDING_KINDS } from "@/lib/onboarding";
 import { restartSchedule, sendMissingClaimInvites } from "@/lib/switch";
 import { encodePayload } from "@/lib/vault";
-import { assertUserEmailAllowed } from "@/lib/rate-limit";
+import { RateLimited, TOO_MANY_WRITES, writeAllowed } from "@/lib/rate-limit";
+import { MAX_CONTACTS, MAX_ITEMS } from "@/lib/config";
 import { oneLineName } from "@/lib/validation";
 
 const { users, items, recipients } = schema;
@@ -40,6 +41,7 @@ function parseJson(value: FormDataEntryValue | null): unknown {
 /** Phase 1: name, an optional message and quick-added subscriptions / accounts. */
 export async function saveStepOneAction(_prev: StepState, formData: FormData): Promise<StepState> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const parsed = stepOneSchema.safeParse({
     name: formData.get("name") ?? "",
     messageTitle: formData.get("messageTitle") ?? "",
@@ -62,6 +64,9 @@ export async function saveStepOneAction(_prev: StepState, formData: FormData): P
     payload: encodePayload({ reference: "", notes: "", ...r.payload }),
   }));
 
+  // This step can be sent again (back and forth in the setup), so the vault's size limit applies here too.
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(items).where(eq(items.userId, user.id));
+  if (n + rows.length > MAX_ITEMS) return { error: `You can store up to ${MAX_ITEMS} items.` };
   await db.transaction(async (tx) => {
     await tx.update(users).set({ name }).where(eq(users.id, user.id));
     if (rows.length) await tx.insert(items).values(rows);
@@ -78,11 +83,12 @@ const contactsSchema = z
     }),
   )
   .min(1, "Add at least one person, or skip this step for now.")
-  .max(25);
+  .max(MAX_CONTACTS);
 
 /** Phase 2: trusted contacts. No emails yet — what they receive depends on the mode chosen in phase 3. */
 export async function saveStepTwoAction(_prev: StepState, formData: FormData): Promise<StepState> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const parsed = contactsSchema.safeParse(parseJson(formData.get("contacts")));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Please check the form." };
 
@@ -91,7 +97,7 @@ export async function saveStepTwoAction(_prev: StepState, formData: FormData): P
   const seen = new Set([...own, ...existing.map((r) => r.email)]);
   if (parsed.data.some((c) => own.includes(c.email))) return { error: "Add someone you trust — not your own email address." };
   const fresh = parsed.data.filter((c) => !seen.has(c.email) && seen.add(c.email));
-  if (existing.length + fresh.length > 25) return { error: "You can add up to 25 people." };
+  if (existing.length + fresh.length > MAX_CONTACTS) return { error: `You can add up to ${MAX_CONTACTS} people.` };
 
   if (fresh.length) {
     await db
@@ -112,6 +118,7 @@ export async function saveStepTwoAction(_prev: StepState, formData: FormData): P
 /** Phase 3: choose how a release is triggered, switch it on (when there are contacts) and finish. */
 export async function finishOnboardingAction(_prev: StepState, formData: FormData): Promise<StepState> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const mode = formData.get("mode") === "claim" ? "claim" : "checkin";
   const interval = Number(formData.get("interval"));
   const grace = Number(formData.get("grace"));
@@ -145,10 +152,10 @@ export async function finishOnboardingAction(_prev: StepState, formData: FormDat
       .where(and(eq(recipients.userId, user.id), isNull(recipients.notifiedAt)));
     for (const r of pending) {
       try {
-        await assertUserEmailAllowed(user.id);
-        await sendEmail(contactAddedEmail({ to: r.email, recipientName: r.name, ownerName: saved.name || saved.email, ownerEmail: saved.email }));
+        await sendEmail(contactAddedEmail({ to: r.email, recipientName: r.name, ownerName: saved.name || saved.email, ownerEmail: saved.email }), { by: saved });
         await db.update(recipients).set({ notifiedAt: new Date() }).where(eq(recipients.id, r.id));
       } catch (err) {
+        if (err instanceof RateLimited) break; // today's limit: the rest can be told later from the Contacts page
         console.error("contact notification failed", err);
       }
     }

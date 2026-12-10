@@ -124,6 +124,19 @@ The app keeps its own event log; there is no service to sign up for.
 - **Where to look:** Back office → **Errors** (each distinct error, with Resolve and Mute buttons) and **Logs** (everything, with filters).
 - **Check it once on the live site:** Back office → **System** → "open a page that fails on purpose". You should see an error page, then the error under **Errors**, then an alert email.
 
+### Daily limits (nothing to set up, but check the email numbers)
+The app limits what anyone can make it send or store, so a script or an abusive user can't run up your bills (README → Security notes lists every limit). Admins get an email at 80% and at 100% of a site-wide limit; Back office → **System** → **Daily limits** shows today's use.
+1. **Fit the email limits to your Resend plan.** By default up to 500 sign-in emails and 500 emails people trigger can go out a day, plus reminders and releases (never blocked). If your Resend plan allows fewer a day (check Resend → **Settings → Billing**), lower `SIGNIN_EMAILS_PER_DAY` and `USER_EMAILS_PER_DAY` in Vercel → **Settings → Environment Variables** so the total fits, and redeploy. The same goes for `PHONE_CODES_PER_DAY` (WhatsApp codes, 100 a day) if you turn on step 9.
+2. **A limit reached on a legitimately busy day:** the alert email names the variable to raise; raise it and redeploy. To let one blocked person try again at once: Back office → **System** → **Reset all counters**.
+3. **Someone abusing the service:** Back office → **Users** → their page → **Suspend account**. They're signed out at once and can't sign in, trigger emails or have anything released until you lift it.
+
+### Spending caps at the providers (recommended)
+The limits above stop abuse through the app. A cap at each provider also protects you from anything else (a bug, a leaked key). Plans and menus change, so check what yours offers:
+- **Vercel:** on a paid plan, **Settings → Billing → Spend Management** lets you set a monthly amount and what happens when it's reached.
+- **Neon:** the free plan stops at its limits instead of charging. On a paid plan, keep the compute size's upper limit low in the project's compute settings.
+- **Resend:** check whether going over your plan's allowance charges extra or stops sending, and set an alert if it offers one.
+- **Meta (WhatsApp, step 9):** you pay per message. Watch spending in Meta Business Suite → **Billing**; the app sends at most `PHONE_CODES_PER_DAY` codes a day.
+
 ### Ad campaigns (nothing to set up)
 Back office → **Marketing** → **How to run a campaign** walks through a campaign step by step. In short: register the campaign, add one row per ad, paste each ad's tracking link into the ad platform, and enter what each ad spent once a week. Finish **7b** (payments live) before spending most of an ad budget: until then nobody can subscribe.
 

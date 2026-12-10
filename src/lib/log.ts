@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import type { EventLevel, EventSource } from "@/db/schema";
 import { redactPath, scrubText } from "./redact";
 import { clip, describeError, fingerprintOf, scrubDetails, tidyStack } from "./log-rules";
+import { DAY_SECONDS, KEYS, budgets, crossing } from "./budget-rules";
 
 export { describeError, fingerprintOf, normalizeMessage, scrubValue, topFrame } from "./log-rules";
 
@@ -108,9 +109,42 @@ function toConsole(row: Row) {
   else console.log(line);
 }
 
+/**
+ * Applies the event log's daily budget (budget-rules.ts), so a flood of bad links or reports can't fill the database:
+ * past it, only the daily job's own records are kept (everything still goes to the console, i.e. Vercel's logs).
+ */
+async function withinBudget(rows: { row: Row; group: boolean }[]): Promise<{ row: Row; group: boolean }[]> {
+  const { hit } = await import("./rate-limit");
+  const limit = budgets().eventsPerDay;
+  const total = await hit(KEYS.events, DAY_SECONDS, rows.length);
+  const before = total - rows.length;
+  if (crossing(total, limit, rows.length)) {
+    const { watch } = await import("./budget");
+    await watch("events", "Event log rows", total, limit, { by: rows.length });
+  }
+  if (total <= limit) return rows;
+  const fits = Math.max(0, limit - before);
+  const cron = rows.slice(fits).filter((r) => r.row.source === "cron");
+  if (before > limit) return cron;
+  // The first batch refused anything: keep what fits, and leave a marker saying why the log goes quiet.
+  const marker = toRow(
+    {
+      level: "warn",
+      source: "server",
+      name: "events.capped",
+      message: `The event log reached today's limit of ${limit} rows. Until midnight UTC, only the daily job's records are kept; everything still appears in Vercel's logs.`,
+      group: false,
+    },
+    null,
+  );
+  return [...rows.slice(0, fits), ...cron, marker];
+}
+
 /** Stores events and updates their error groups. Never throws. */
-async function persist(rows: { row: Row; group: boolean }[]): Promise<void> {
+async function persist(all: { row: Row; group: boolean }[]): Promise<void> {
   try {
+    const rows = await withinBudget(all);
+    if (!rows.length) return;
     await db.insert(schema.appEvents).values(rows.map((r) => r.row));
     let alert = false;
     for (const { row, group } of rows) {

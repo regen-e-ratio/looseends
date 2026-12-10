@@ -463,7 +463,11 @@ function ItemEditor({
             onClick={() => {
               if (!window.confirm(`Delete “${item.title}” from your vault?`)) return;
               startDelete(async () => {
-                await deleteItemAction(item.id);
+                const r = await deleteItemAction(item.id);
+                if (!r.ok) {
+                  setResult({ error: "You've made a lot of changes in the last hour. Please wait a little and try again." });
+                  return;
+                }
                 onDeleted();
               });
             }}

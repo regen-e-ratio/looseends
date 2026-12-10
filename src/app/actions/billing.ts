@@ -51,6 +51,8 @@ async function afterPayment(user: User): Promise<string> {
 export async function openBillingPortalAction() {
   const user = await requireUser();
   if (!user.billingCustomerId) redirect("/subscribe");
+  // Each click asks Paddle for a new portal session.
+  if (!(await allow(`billing:portal:${user.id}`, 30, 3600, { userId: user.id }))) redirect("/settings?billing=unavailable");
   let url: string;
   try {
     url = await customerPortalUrl(user.billingCustomerId, user.billingSubscriptionId);

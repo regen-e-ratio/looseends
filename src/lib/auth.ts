@@ -96,6 +96,8 @@ export const getCurrentUser = cache(async () => {
     .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
   const user = rows[0]?.user ?? null;
+  // A suspended account is signed out everywhere (its sessions are also deleted when it is suspended).
+  if (user?.suspendedAt) return null;
   if (user && needsAutoCheckIn(user)) return recordActivity(user);
   return user;
 });

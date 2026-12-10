@@ -84,6 +84,7 @@ page.on("console", (m) => {
 const shot = (n) => page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: true });
 
 try {
+  await sql`delete from rate_limits`; // start from fresh counters, so earlier runs today can't hit the daily limits
   step("marketing pages, robots and sitemap");
   for (const slug of ["family", "investors", "crypto"]) {
     for (const path of [`/for/${slug}`, `/for/${slug}/a`, `/for/${slug}/b`, `/for/${slug}/c`]) {

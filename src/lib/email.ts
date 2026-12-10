@@ -4,6 +4,8 @@ import { APP_NAME, PLAN, SUPPORT_EMAIL, appUrl } from "./config";
 import { db, schema } from "@/db";
 import { encrypt } from "./crypto";
 import { log } from "./log";
+import { spendEmail, type Sender } from "./budget";
+import type { Pool } from "./budget-rules";
 
 export type EmailKind =
   | "login"
@@ -18,7 +20,8 @@ export type EmailKind =
   | "daily_digest"
   | "renewal_reminder"
   | "email_verification"
-  | "security_notice";
+  | "security_notice"
+  | "limit_alert";
 
 export type Email = { kind: EmailKind; to: string; subject: string; html: string; text: string; replyTo?: string };
 
@@ -68,9 +71,15 @@ async function logEmail(
   }
 }
 
-export async function sendEmail(input: Email): Promise<void> {
+/**
+ * Sends an email, after counting it against the daily budgets (budget.ts): throws OverBudget, before sending, when
+ * it must not go out. `by` is the signed-in person who asked for it, for their personal limit; `pool` overrides the
+ * kind's pool (a test reminder is a "reminder" that people trigger themselves).
+ */
+export async function sendEmail(input: Email, opts: { by?: Sender; pool?: Pool } = {}): Promise<void> {
   // Subjects and addresses must be one line: user-provided names end up in subjects (no header injection).
   const email = { ...input, to: input.to.replace(/[\r\n]/g, ""), subject: input.subject.replace(/[\r\n\t]+/g, " ") };
+  await spendEmail(email.kind, opts);
   const provider = emailProvider();
   try {
     const providerId = await deliver(email, provider);
@@ -424,6 +433,24 @@ export function errorAlertEmail(opts: { to: string; groups: AlertGroup[] }): Ema
   };
 }
 
+/** To the admins when a daily limit is 80% used or reached (budget.ts). */
+export function limitAlertEmail(opts: { to: string; label: string; state: "nearly" | "reached"; count: number; limit: number; userId?: string; envVar?: string }): Email {
+  const reached = opts.state === "reached";
+  const link = opts.userId ? `${appUrl()}/admin/users/${opts.userId}` : `${appUrl()}/admin/system`;
+  const what = opts.userId
+    ? `One account reached its daily limit of ${opts.limit} emails. Further emails it asks for are refused until midnight UTC. If this looks like abuse, suspend the account from its page.`
+    : reached
+      ? `${opts.label}: the daily limit of ${opts.limit} is used up. More are refused until midnight UTC, so people may not get them. If this is real demand, raise the limit${opts.envVar ? ` (${opts.envVar} in Vercel)` : ""}; if it's abuse, the limit is doing its job.`
+      : `${opts.label}: ${opts.count} of today's ${opts.limit} are used. At the limit, more are refused until midnight UTC.`;
+  return {
+    kind: "limit_alert",
+    to: opts.to,
+    subject: `[${APP_NAME}] ${opts.userId ? "An account hit its email limit" : `${opts.label}: ${reached ? "daily limit reached" : "80% of today's limit used"}`}`,
+    html: layout(p(esc(what)) + button(link, opts.userId ? "Open the account" : "Open System") + p(small("At most one of these an hour for each limit. Today's numbers are on the System page."))),
+    text: `${what}\n${link}\n`,
+  };
+}
+
 export type Digest = {
   events: { error: number; warn: number };
   newErrors: AlertGroup[];
@@ -437,11 +464,13 @@ export type Digest = {
   clientVitals: { name: string; p75: number; n: number }[];
   /** Ad campaigns, when one is running or campaign links brought visits (back office → Marketing). */
   marketing?: { running: number; visits: number; signups: number; activated: number };
+  /** Yesterday's use of the daily limits (UTC day). */
+  budgets?: { label: string; used: number; limit: number | null }[];
 };
 
 export function dailyDigestEmail(opts: { to: string; digest: Digest }): Email {
   const d = opts.digest;
-  const problems = d.events.error > 0 || d.cronRuns.some((r) => !r.ok) || d.emailsFailed > 0 || d.paymentProblems > 0;
+  const problems = d.events.error > 0 || d.cronRuns.some((r) => !r.ok) || d.emailsFailed > 0 || d.paymentProblems > 0 || (d.budgets ?? []).some((b) => b.limit !== null && b.used > b.limit);
   const row = (k: string, v: string) => `<tr><td style="padding:3px 12px 3px 0;color:#57534e">${esc(k)}</td><td style="padding:3px 0;font-weight:600">${v}</td></tr>`;
   const runs = d.cronRuns.length
     ? d.cronRuns.map((r) => `${r.ok ? "✅" : "❌"} ${esc(r.at.toISOString().slice(0, 16).replace("T", " "))} UTC: ${esc(r.summary)}`).join("<br>")
@@ -463,6 +492,7 @@ export function dailyDigestEmail(opts: { to: string; digest: Digest }): Email {
             ? [row("Campaigns: visits / sign-ups / activated", `${d.marketing.visits} / ${d.marketing.signups} / ${d.marketing.activated} <a href="${appUrl()}/admin/marketing" style="color:#0f766e;font-weight:400">(${d.marketing.running} running)</a>`)]
             : []),
           ...d.clientVitals.map((v) => row(`${v.name} (p75, ${v.n} visits)`, v.name === "CLS" ? v.p75.toFixed(3) : `${Math.round(v.p75)} ms`)),
+          ...(d.budgets ?? []).map((b) => row(`${b.label} (yesterday)`, `${b.used}${b.limit ? ` / ${b.limit}${b.used > b.limit ? " ⚠️ limit reached" : ""}` : ""}`)),
         ].join("")}</table>` +
         p(`<strong>Daily job</strong><br>${runs}`) +
         (d.newErrors.length ? p("<strong>New errors</strong>") + groupList(d.newErrors) : "") +

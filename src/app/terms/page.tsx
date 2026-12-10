@@ -121,6 +121,11 @@ export default function TermsPage() {
         accounts that do, after telling you why where we can.
       </p>
       <p>
+        To keep the service safe and affordable, some actions have limits, such as how many emails you can make us send in a day
+        or how many changes you can make in an hour. They are well above normal use. Check-in reminders and releases are never
+        limited.
+      </p>
+      <p>
         To report abuse or illegal content, or to make a complaint about us, email{" "}
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We reply within 14 days.
       </p>

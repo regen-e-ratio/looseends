@@ -61,6 +61,13 @@ export const users = pgTable("users", {
   billingUpdatedAt: tz("billing_updated_at"),
   /** The renewal date (billingPeriodEndsAt) the yearly renewal reminder was sent for: one reminder per renewal. */
   renewalReminderFor: tz("renewal_reminder_for"),
+  /**
+   * Set by an admin to stop an abusive account: it can't sign in or send anything, and its release switch is paused
+   * (no reminders, nothing released) until the suspension is lifted.
+   */
+  suspendedAt: tz("suspended_at"),
+  /** Why, in the admin's words (shown to admins only). */
+  suspendedReason: text("suspended_reason"),
 });
 
 export type BillingStatus = "none" | "active" | "trialing" | "past_due" | "paused" | "canceled";

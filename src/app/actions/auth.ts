@@ -12,7 +12,8 @@ import { loginEmail, sendEmail } from "@/lib/email";
 import { recordActivity } from "@/lib/switch";
 import { isLandingSlug } from "@/marketing";
 import { safeNextPath } from "@/lib/oauth";
-import { LIMITS, allow, clientKey } from "@/lib/rate-limit";
+import { LIMITS, RateLimited, allow, clientKey } from "@/lib/rate-limit";
+import { DAY_SECONDS, KEYS, PERSONAL } from "@/lib/budget-rules";
 
 export type LoginState = { error?: string; sentTo?: string };
 
@@ -21,12 +22,15 @@ export async function requestLoginAction(_prev: LoginState, formData: FormData):
   if (!parsed.success) return { error: "Please enter a valid email address." };
   const email = parsed.data;
 
-  // Every request sends a real email: limit per client and site-wide, not only per address
-  // (otherwise anyone could script sign-ups to many addresses and exhaust our sending quota).
+  // Every request sends a real email: limit per address, per client and site-wide (the daily sign-in budget, checked
+  // when sending), otherwise anyone could script sign-ups to many addresses and exhaust our sending quota.
   const ip = await clientKey();
   const busy = "Too many sign-in requests right now. Please wait a little and try again.";
   if (ip && !(await allow(`login:ip:${ip}`, LIMITS.loginPerIp.limit, LIMITS.loginPerIp.window))) return { error: busy };
-  if (!(await allow("login:global", LIMITS.loginGlobal.limit, LIMITS.loginGlobal.window))) return { error: busy };
+  if (ip && !(await allow(KEYS.signinIpDay(ip), PERSONAL.signinPerIp, DAY_SECONDS))) return { error: "Too many sign-in requests from your network today. Please try again tomorrow." };
+  if (!(await allow(KEYS.signinAddress(email), PERSONAL.signinPerAddress, DAY_SECONDS))) {
+    return { error: "We've sent this address a lot of sign-in emails today. Please use the latest one, or try again tomorrow." };
+  }
 
   // e.g. back to the consent page when an app (Claude) asked for back-office access.
   const token = await createLoginToken(email, attributionFrom(formData), safeNextPath(formData.get("next")));
@@ -35,6 +39,7 @@ export async function requestLoginAction(_prev: LoginState, formData: FormData):
   try {
     await sendEmail(loginEmail(email, `${appUrl()}/auth/verify?token=${encodeURIComponent(token)}`));
   } catch (err) {
+    if (err instanceof RateLimited) return { error: err.message };
     console.error("login email failed", err);
     return { error: "We couldn't send the email right now. Please try again in a moment." };
   }
@@ -66,6 +71,7 @@ export async function verifyLoginAction(formData: FormData) {
   // The account this address belongs to (any of its verified addresses), or a new one. Attribution is only
   // recorded when the account is created, never overwritten on later sign-ins.
   const user = await signInWithEmail(email, { signupSource, signupCampaign });
+  if (user.suspendedAt) redirect("/login?suspended=1");
 
   // Signing in proves you're alive (check-in mode). It never cancels a pending claim or a release.
   await recordActivity(user);
@@ -85,7 +91,7 @@ export async function requestPhoneLoginAction(_prev: PhoneLoginState, formData: 
   if (!phone) return { error: PHONE_HINT };
   try {
     // Same answer whether or not the number is on an account, so the form can't reveal who uses Loose Ends.
-    if ((await requestPhoneSignIn(phone)) === "limited") return { error: "Too many codes were requested for this number. Please try again later, or use your email address." };
+    if ((await requestPhoneSignIn(phone)) === "limited") return { error: "We can't send a code to this number right now. Please try again later, or use your email address." };
   } catch {
     return { error: "We couldn't send the code right now. Please try again in a moment, or use your email address." };
   }
@@ -109,6 +115,7 @@ export async function verifyPhoneLoginAction(_prev: PhoneLoginState, formData: F
     log({ level: "warn", source: "auth", name: "auth.bad_code", message: "Wrong or expired phone sign-in code", route: "/login", method: "POST" });
     return { ...state, error: "That code is wrong or has expired. Check the latest WhatsApp message, or ask for a new code." };
   }
+  if (user.suspendedAt) redirect("/login?suspended=1");
   await recordActivity(user);
   await startSession(user.id);
   redirect(safeNextPath(formData.get("next")) ?? startPage(user));

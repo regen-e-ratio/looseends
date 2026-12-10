@@ -16,7 +16,7 @@ import {
   type Email,
 } from "./email";
 import { accountEmails, identityHousekeeping } from "./identities";
-import { LIMITS, allow, assertUserEmailAllowed } from "./rate-limit";
+import { LIMITS, allow } from "./rate-limit";
 import { log } from "./log";
 import { DAY, SLACK_MS, evaluateSwitch, isClaimPending, releaseDate, type SwitchAction } from "./switch-rules";
 
@@ -77,8 +77,11 @@ export async function sendReminder(u: User, opts: { test?: boolean } = {}): Prom
     return;
   }
   const count = await recipientCount(u.id);
-  await sendToOwner(u, (to) =>
-    reminderEmail({ to, name: u.name, link, releaseDate: releaseDate(u), recipientCount: count, test: opts.test }),
+  await sendToOwner(
+    u,
+    (to) => reminderEmail({ to, name: u.name, link, releaseDate: releaseDate(u), recipientCount: count, test: opts.test }),
+    // A test reminder is one people can send whenever they like: it counts toward their daily limit, per address.
+    opts.test ? { pool: "user", by: u } : {},
   );
 }
 
@@ -86,12 +89,12 @@ export async function sendReminder(u: User, opts: { test?: boolean } = {}): Prom
  * Sends an email to every verified address on the owner's account, so one full inbox or spam filter can't make
  * them miss it. Succeeds when at least one address accepted it; throws when none did.
  */
-async function sendToOwner(u: User, compose: (to: string) => Email): Promise<void> {
+async function sendToOwner(u: User, compose: (to: string) => Email, opts: Parameters<typeof sendEmail>[1] = {}): Promise<void> {
   let delivered = 0;
   let lastError: unknown = null;
   for (const to of await accountEmails(u)) {
     try {
-      await sendEmail(compose(to));
+      await sendEmail(compose(to), opts);
       delivered++;
     } catch (err) {
       lastError = err;
@@ -207,7 +210,6 @@ export async function dropClaim(ownerId: string): Promise<void> {
  * the email was sent, so a failed send never leaves the contact without a working link.
  */
 export async function sendClaimInvite(owner: User, r: Recipient): Promise<void> {
-  await assertUserEmailAllowed(owner.id);
   const { token, hash } = newToken();
   await sendEmail(
     claimInviteEmail({
@@ -218,6 +220,7 @@ export async function sendClaimInvite(owner: User, r: Recipient): Promise<void> 
       link: `${appUrl()}/claim/${token}`,
       waitDays: owner.gracePeriodDays,
     }),
+    { by: owner },
   );
   const now = new Date();
   await db.update(recipients).set({ claimTokenHash: hash, claimLinkSentAt: now, notifiedAt: now }).where(eq(recipients.id, r.id));
@@ -292,7 +295,7 @@ export async function getClaimView(token: string): Promise<ClaimView> {
   const { r, owner } = found;
   const ownerName = owner.name || owner.email;
   if (owner.switchStatus === "triggered") return { state: "released", ownerName };
-  if (!owner.switchEnabled || owner.switchMode !== "claim") return { state: "inactive", ownerName };
+  if (!owner.switchEnabled || owner.switchMode !== "claim" || owner.suspendedAt) return { state: "inactive", ownerName };
   if (owner.switchStatus === "warning") {
     return { state: "pending", ownerName, byYou: owner.claimRecipientId === r.id, releaseDate: releaseDate(owner) };
   }
@@ -372,7 +375,8 @@ async function releaseToRecipients(u: User): Promise<{ sent: number; failed: num
 /** Carries out one user's next step. Works on a fresh read, and every state change is compare-and-set. */
 export async function processUser(snapshot: Pick<User, "id">, now = new Date()): Promise<SwitchAction> {
   const u = await db.query.users.findFirst({ where: eq(users.id, snapshot.id) });
-  if (!u) return "none";
+  // A suspended account's switch is paused: no reminders, and nothing released, until the suspension is lifted.
+  if (!u || u.suspendedAt) return "none";
   const action = evaluateSwitch(u, now);
   switch (action) {
     case "start_warning": {
@@ -458,6 +462,7 @@ export async function runSwitchCheck(now = new Date()) {
       .where(
         and(
           eq(users.switchEnabled, true),
+          isNull(users.suspendedAt),
           or(
             eq(users.switchStatus, "warning"),
             and(eq(users.switchStatus, "triggered"), exists(unreleased)),

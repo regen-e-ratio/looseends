@@ -99,6 +99,13 @@ export async function adminUserAction(formData: FormData) {
       }
       break;
     }
+    case "unsuspend": {
+      if (!u.suspendedAt) back(u.id, "This account isn't suspended.");
+      const [saved] = await db.update(users).set({ suspendedAt: null, suspendedReason: null }).where(eq(users.id, u.id)).returning();
+      // Paused time doesn't count against them: the check-in schedule starts again from today.
+      await restartSchedule(saved);
+      break;
+    }
     case "sign_out_all": {
       const ended = await db.delete(schema.sessions).where(eq(schema.sessions.userId, u.id)).returning({ t: schema.sessions.tokenHash });
       note = `${ended.length} session${ended.length === 1 ? "" : "s"}`;
@@ -139,6 +146,24 @@ export async function adminContactAction(formData: FormData) {
   await audit(admin, `contact.${op}`, target, { contactId: r.id, contactEmail: r.email });
   revalidatePath("/admin", "layout");
   redirect(userUrl(owner.id, `done=contact_${op}`));
+}
+
+/**
+ * Suspends an abusive account: it is signed out everywhere, can't sign in or make the app send anything, and its
+ * release switch is paused (nothing is released while suspended). The subscription is left alone.
+ */
+export async function adminSuspendAction(_prev: AdminFormState, formData: FormData): Promise<AdminFormState> {
+  const admin = await requireAdmin();
+  const u = await loadUser(String(formData.get("userId") ?? ""));
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
+  if (!reason) return { error: "Write why, for the audit log and for whoever looks at this later." };
+  if (u.id === admin.id) return { error: "You can't suspend your own account." };
+  if (u.suspendedAt) return { error: "This account is already suspended." };
+  await db.update(users).set({ suspendedAt: new Date(), suspendedReason: reason }).where(eq(users.id, u.id));
+  const ended = await db.delete(schema.sessions).where(eq(schema.sessions.userId, u.id)).returning({ t: schema.sessions.tokenHash });
+  await audit(admin, "user.suspend", { id: u.id, email: u.email }, { reason, sessionsEnded: ended.length });
+  revalidatePath("/admin", "layout");
+  redirect(userUrl(u.id, "done=suspend"));
 }
 
 /** Deletes an account the way the user would: the Paddle subscription is cancelled first. */

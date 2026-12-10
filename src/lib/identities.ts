@@ -6,7 +6,9 @@ import type { User, UserIdentity } from "@/db/schema";
 import { hashToken, newToken } from "./crypto";
 import { appUrl } from "./config";
 import { emailVerificationEmail, securityNoticeEmail, sendEmail } from "./email";
-import { allow, assertUserEmailAllowed, clientKey } from "./rate-limit";
+import { allow, clientKey } from "./rate-limit";
+import { phoneCodesLeft, spendPhoneCode } from "./budget";
+import { DAY_SECONDS, KEYS, PERSONAL } from "./budget-rules";
 import { sendPhoneCode } from "./messaging";
 import { log } from "./log";
 import { CODE_ATTEMPTS, CODE_DIGITS, CODE_MINUTES, EMAIL_VERIFICATION_HOURS, MAX_EMAILS, MAX_PHONES, maskPhone } from "./identity-rules";
@@ -120,7 +122,6 @@ export async function startEmailVerification(user: User, email: string): Promise
   if (mine.filter((i) => i.kind === "email").length >= MAX_EMAILS) return { error: `You can have up to ${MAX_EMAILS} email addresses.` };
   if (await usedByAnother("email", email, user.id)) return { error: "This address is used by another Loose Ends account." };
   if (!(await allow(`identity:add_email:${user.id}`, 10, 86_400))) return { error: "You asked to add too many addresses today. Please try again tomorrow." };
-  await assertUserEmailAllowed(user.id);
   const { token, hash } = newToken();
   await db.insert(emailVerifications).values({
     tokenHash: hash,
@@ -128,7 +129,7 @@ export async function startEmailVerification(user: User, email: string): Promise
     email,
     expiresAt: new Date(Date.now() + EMAIL_VERIFICATION_HOURS * 3_600_000),
   });
-  await sendEmail(emailVerificationEmail({ to: email, accountEmail: user.email, link: `${appUrl()}/auth/confirm-email?token=${encodeURIComponent(token)}` }));
+  await sendEmail(emailVerificationEmail({ to: email, accountEmail: user.email, link: `${appUrl()}/auth/confirm-email?token=${encodeURIComponent(token)}` }), { by: user });
   return { sentTo: email };
 }
 
@@ -173,12 +174,11 @@ export async function confirmEmailVerification(token: string, signedIn: User): P
 const phoneKey = (phone: string) => hashToken(`phone:${phone}`).slice(0, 32);
 const codeHash = (id: string, code: string) => hashToken(`phone-code:${id}:${code}`);
 
-/** Limits on codes sent: they cost money and reach a real phone. */
+/** Limits on codes sent: they cost money and reach a real phone. The site-wide daily budget is in budget-rules.ts. */
 const CODE_LIMITS = {
   perPhoneHour: 5,
   perPhoneDay: 10,
   perIpHour: 20,
-  global: 200,
   /** Wrong guesses are capped per phone across all its codes, so codes can't be guessed by asking for many. */
   checksPerPhoneDay: 10,
   checksPerIpHour: 30,
@@ -186,14 +186,15 @@ const CODE_LIMITS = {
 
 class TooMany extends Error {}
 
-async function allowCodeSend(phone: string): Promise<boolean> {
+/** Limits per number and per network address: counted for every request, whether or not the number is known. */
+async function allowCodeRequest(phone: string): Promise<boolean> {
   const ip = await clientKey();
   const key = phoneKey(phone);
   return (
     (await allow(`phone:send_hour:${key}`, CODE_LIMITS.perPhoneHour, 3600)) &&
     (await allow(`phone:send_day:${key}`, CODE_LIMITS.perPhoneDay, 86_400)) &&
     (!ip || (await allow(`phone:send_ip:${ip}`, CODE_LIMITS.perIpHour, 3600))) &&
-    (await allow("phone:send_global", CODE_LIMITS.global, 3600))
+    (!ip || (await allow(`phone:send_ip_day:${ip}`, PERSONAL.phoneCodesPerIp, DAY_SECONDS)))
   );
 }
 
@@ -207,7 +208,8 @@ async function allowCodeCheck(phone: string): Promise<boolean> {
 
 /** Creates a code and sends it. Only the newest code for a phone and purpose works. Throws TooMany or a send error. */
 async function sendCode(userId: string, phone: string, purpose: "login" | "verify") {
-  if (!(await allowCodeSend(phone))) throw new TooMany();
+  // The site-wide budget only counts codes really sent (they're what costs money).
+  if (!(await allowCodeRequest(phone)) || !(await spendPhoneCode())) throw new TooMany();
   const id = randomUUID();
   const code = String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
   await db.insert(phoneCodes).values({ id, phone, userId, purpose, codeHash: codeHash(id, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
@@ -259,7 +261,7 @@ export async function startPhoneVerification(user: User, phone: string): Promise
   try {
     await sendCode(user.id, phone, "verify");
   } catch (err) {
-    if (err instanceof TooMany) return { error: "Too many codes were requested for this number. Please try again later." };
+    if (err instanceof TooMany) return { error: "We can't send a code to this number right now. Please try again later." };
     return { error: "We couldn't send a WhatsApp message to this number. Check it has WhatsApp, then try again." };
   }
   return { sentTo: phone };
@@ -292,10 +294,17 @@ export async function confirmPhoneVerification(user: User, phone: string, code: 
  * be used to find out whose number is registered.
  */
 export async function requestPhoneSignIn(phone: string): Promise<"sent" | "limited"> {
-  const identity = await db.query.userIdentities.findFirst({ where: and(eq(userIdentities.kind, "phone"), eq(userIdentities.value, phone)) });
+  const found = await db
+    .select({ userId: userIdentities.userId, suspendedAt: users.suspendedAt })
+    .from(userIdentities)
+    .innerJoin(users, eq(users.id, userIdentities.userId))
+    .where(and(eq(userIdentities.kind, "phone"), eq(userIdentities.value, phone)))
+    .limit(1);
+  // A suspended account's number is treated like an unknown one: no code is sent.
+  const identity = found[0] && !found[0].suspendedAt ? found[0] : null;
   if (!identity) {
     // Same limits as a real send, and about as long as one takes, so an unknown number behaves like a known one.
-    const allowed = await allowCodeSend(phone);
+    const allowed = (await allowCodeRequest(phone)) && (await phoneCodesLeft());
     await new Promise((resolve) => setTimeout(resolve, 250 + randomInt(0, 500)));
     return allowed ? "sent" : "limited";
   }
@@ -325,12 +334,18 @@ export { TooMany as TooManyCodes };
 
 // ---------- removing and choosing the primary address ----------
 
+const TOO_MANY_CHANGES = "You've changed your sign-in methods a lot today. Please try again tomorrow.";
+
+/** Each change emails every address on the account, so changes are limited per day. */
+const allowChange = (userId: string) => allow(KEYS.identityChanges(userId), PERSONAL.identityChanges, DAY_SECONDS, { userId });
+
 export async function removeIdentity(user: User, id: string): Promise<{ error?: string; ok?: boolean }> {
   const identity = await db.query.userIdentities.findFirst({ where: and(eq(userIdentities.id, id), eq(userIdentities.userId, user.id)) });
   if (!identity) return { error: "This sign-in method is no longer on your account." };
   if (identity.kind === "email" && identity.value === user.email) {
     return { error: "This is your primary address. Make another address primary first." };
   }
+  if (!(await allowChange(user.id))) return { error: TOO_MANY_CHANGES };
   await db.delete(userIdentities).where(and(eq(userIdentities.id, id), eq(userIdentities.userId, user.id)));
   if (identity.kind === "phone") await db.delete(phoneCodes).where(eq(phoneCodes.phone, identity.value));
   const what = identity.kind === "email" ? `The email address ${identity.value} was removed` : `The phone number ${maskPhone(identity.value)} was removed`;
@@ -343,6 +358,7 @@ export async function makePrimary(user: User, id: string): Promise<{ error?: str
   const identity = await db.query.userIdentities.findFirst({ where: and(eq(userIdentities.id, id), eq(userIdentities.userId, user.id)) });
   if (!identity || identity.kind !== "email") return { error: "Only an email address on your account can be primary." };
   if (identity.value === user.email) return { ok: true };
+  if (!(await allowChange(user.id))) return { error: TOO_MANY_CHANGES };
   try {
     await db.update(users).set({ email: identity.value }).where(eq(users.id, user.id));
   } catch {

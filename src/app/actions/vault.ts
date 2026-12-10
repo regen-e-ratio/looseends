@@ -7,18 +7,19 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { isKind, itemInputSchema } from "@/lib/items";
 import { encodePayload } from "@/lib/vault";
+import { MAX_ITEMS } from "@/lib/config";
+import { TOO_MANY_WRITES, writeAllowed } from "@/lib/rate-limit";
 
 const { items, itemRecipients, recipients } = schema;
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string[] | undefined> };
-
-const MAX_ITEMS = 500;
 
 export type SaveItemResult = FormState & { ok?: boolean; id?: string };
 
 /** Creates or updates one vault item. Called directly from the vault editor (no redirect). */
 export async function saveItemAction(formData: FormData): Promise<SaveItemResult> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { error: TOO_MANY_WRITES };
   const id = String(formData.get("id") ?? "") || null;
   const kind = formData.get("kind");
   if (!isKind(kind)) return { error: "Unknown item type." };
@@ -72,6 +73,7 @@ export async function saveItemAction(formData: FormData): Promise<SaveItemResult
 
 export async function deleteItemAction(id: string): Promise<{ ok: boolean }> {
   const user = await requireUser();
+  if (!(await writeAllowed(user.id))) return { ok: false };
   await db.delete(items).where(and(eq(items.id, id), eq(items.userId, user.id)));
   revalidatePath("/vault");
   revalidatePath("/dashboard");

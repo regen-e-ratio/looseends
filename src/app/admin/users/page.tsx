@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { fmt, requireAdmin } from "@/lib/admin";
 import { USER_FILTERS, searchUsers, type UserFilter } from "@/lib/admin-queries";
-import { Alert, Input, PageHeader, Select } from "@/components/ui";
+import { Alert, Input, PageHeader, Select, Badge } from "@/components/ui";
 import { DataTable, Pager, SearchBar, Td, pageOf, str } from "@/components/admin/table";
 import { BillingBadge, SwitchBadge } from "@/components/admin/badges";
 
@@ -47,7 +47,10 @@ export default async function AdminUsers({ searchParams }: PageProps<"/admin/use
             <Td className="tabular-nums">{items}</Td>
             <Td className="tabular-nums">{contacts}</Td>
             <Td>
-              <SwitchBadge user={u} />
+              <div className="flex flex-wrap gap-1">
+                {u.suspendedAt && <Badge tone="red">Suspended</Badge>}
+                <SwitchBadge user={u} />
+              </div>
             </Td>
             <Td>
               <BillingBadge status={u.billingStatus} />
