@@ -131,8 +131,11 @@ function Rail({ current, done, onJump }: { current: number; done: boolean[]; onJ
             <LogoMark bg="#ccfbf1" fg="#134e4a" className="h-7 w-7" />
             Set up your vault
           </span>
-          <span className="text-sm text-teal-200 lg:hidden">
+          <span className="flex items-center gap-3 text-sm text-teal-200 lg:hidden">
             {current + 1} of {PHASES.length}
+            <form action={skipOnboardingAction}>
+              <button className="text-teal-200/70 underline underline-offset-4 hover:text-white">Skip setup for now</button>
+            </form>
           </span>
         </div>
 

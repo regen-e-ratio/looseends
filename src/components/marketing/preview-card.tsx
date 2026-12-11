@@ -4,7 +4,7 @@ import type { PreviewContent } from "@/marketing/types";
 export function PreviewCard({ preview }: { preview: PreviewContent }) {
   return (
     <div className="relative mx-auto w-full max-w-md" aria-label="Example of what a trusted contact receives" role="img">
-      <div className="absolute -inset-3 -z-10 rotate-2 rounded-3xl bg-teal-100/70" />
+      <div className="absolute -inset-y-3 inset-x-0 -z-10 rotate-2 rounded-3xl bg-teal-100/70 sm:-inset-x-3" />
       <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl">
         <div className="flex items-center gap-1.5 border-b border-stone-100 bg-stone-50 px-4 py-2.5">
           <span className="h-2.5 w-2.5 rounded-full bg-stone-300" />

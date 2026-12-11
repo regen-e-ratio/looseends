@@ -17,7 +17,11 @@ export function InfoTip({ label, children, className }: { label: string; childre
 
   useEffect(() => {
     if (!pinned) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPinned(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setPinned(false);
+      setHover(false); // the button keeps focus after a tap or click; Escape must still close it
+    };
     const onClick = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setPinned(false);
     document.addEventListener("keydown", onKey);
     document.addEventListener("click", onClick);
@@ -37,6 +41,9 @@ export function InfoTip({ label, children, className }: { label: string; childre
         onClick={(e) => {
           e.preventDefault(); // don't also select the card this sits in
           setPinned((p) => !p);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setHover(false);
         }}
         onFocus={() => setHover(true)}
         onBlur={() => setHover(false)}

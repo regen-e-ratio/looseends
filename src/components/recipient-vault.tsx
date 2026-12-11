@@ -59,9 +59,9 @@ export function RecipientVault({
           <h2 className="mb-3 text-lg font-semibold">
             {ITEM_KINDS[g.kind].icon} {ITEM_KINDS[g.kind].plural} <span className="text-stone-400">({g.items.length})</span>
           </h2>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {g.items.map((item) => (
-              <article key={item.id} className="break-inside-avoid rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
+              <article key={item.id} className="min-w-0 break-inside-avoid rounded-xl border border-stone-200 bg-white p-5 shadow-sm">
                 <h3 className="font-semibold">{item.title}</h3>
                 <dl className="mt-3 space-y-2 text-sm">
                   {item.reference && (

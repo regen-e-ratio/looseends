@@ -20,7 +20,13 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         actions={<LinkButton href="/contacts/new">+ Add contact</LinkButton>}
       />
       {sp.saved && <Alert tone="success">Contact saved.</Alert>}
-      {sp.notifyFailed && <Alert tone="warning">The contact was saved, but we couldn&apos;t send them the email. Try “Resend link” later.</Alert>}
+      {sp.notifyFailed && (
+        <Alert tone="warning">
+          {claimMode
+            ? "The contact was saved, but we couldn't send them their link. Try “Resend link” later."
+            : "The contact was saved, but we couldn't email them to say you added them. Nothing else depends on that email."}
+        </Alert>
+      )}
       {sp.resent && <Alert tone="success">A new link was emailed. Their previous link no longer works.</Alert>}
       {sp.busy && <Alert tone="warning">You&apos;ve made a lot of changes in the last hour. Please wait a little and try again.</Alert>}
       {sp.limited && (
@@ -44,11 +50,11 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
           <LinkButton href="/contacts/new" className="mt-4">Add your first contact</LinkButton>
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {contacts.map((c) => {
             const count = itemsVisibleTo(items, c.id).length;
             return (
-              <Card key={c.id} className="flex flex-col">
+              <Card key={c.id} className="flex min-w-0 flex-col">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h2 className="truncate font-semibold">{c.name}</h2>

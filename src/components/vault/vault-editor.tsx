@@ -71,7 +71,7 @@ export function VaultEditor({ items, contacts }: { items: VaultItem[]; contacts:
   const key = selectionKey(selection);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start">
       <aside className={cx("lg:sticky lg:top-6", selection && "max-lg:hidden")} aria-label="Everything in your vault">
         <ItemList items={items} selection={selection} onSelect={select} unsaved={drafts} />
       </aside>
