@@ -1,6 +1,6 @@
 import "server-only";
 import nodemailer from "nodemailer";
-import { APP_NAME, PLAN, SUPPORT_EMAIL, appUrl } from "./config";
+import { APP_NAME, PLAN, SUPPORT_EMAIL, appUrl, serviceUrl } from "./config";
 import { db, schema } from "@/db";
 import { encrypt } from "./crypto";
 import { log } from "./log";
@@ -92,10 +92,12 @@ export async function sendEmail(input: Email, opts: { by?: Sender; pool?: Pool }
   }
 }
 
+const resendApi = () => serviceUrl("RESEND", "https://api.resend.com");
+
 /** Sends through the configured provider. Returns the provider's message id when there is one. */
 async function deliver(email: Email, provider: ReturnType<typeof emailProvider>): Promise<string | null> {
   if (provider === "resend") {
-    const res = await fetch("https://api.resend.com/emails", {
+    const res = await fetch(`${resendApi()}/emails`, {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -132,7 +134,7 @@ async function deliver(email: Email, provider: ReturnType<typeof emailProvider>)
 /** Resend's latest delivery event for a message (delivered, bounced, opened…). Needs a full-access API key. */
 export async function resendDeliveryStatus(id: string): Promise<string> {
   if (!process.env.RESEND_API_KEY) return "Resend is not configured";
-  const res = await fetch(`https://api.resend.com/emails/${encodeURIComponent(id)}`, {
+  const res = await fetch(`${resendApi()}/emails/${encodeURIComponent(id)}`, {
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
     cache: "no-store",
   });

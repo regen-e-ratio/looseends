@@ -1,4 +1,5 @@
 import "server-only";
+import { serviceUrl } from "./config";
 import { whatsappCodeMessage } from "./identity-rules";
 
 /**
@@ -38,7 +39,7 @@ export async function sendPhoneCode(phone: string, code: string): Promise<void> 
     return;
   }
   const s = settings();
-  const res = await fetch(`https://graph.facebook.com/${s.apiVersion}/${encodeURIComponent(s.phoneNumberId)}/messages`, {
+  const res = await fetch(`${serviceUrl("WHATSAPP", "https://graph.facebook.com")}/${s.apiVersion}/${encodeURIComponent(s.phoneNumberId)}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${s.token}`, "Content-Type": "application/json" },
     body: JSON.stringify(whatsappCodeMessage({ phone, code, template: s.template, language: s.language })),

@@ -139,11 +139,8 @@ src/
   components/marketing/          homepage template, CTA link that carries attribution
   db/schema.ts                   Drizzle schema
 drizzle/                         SQL migrations (applied automatically by `npm run build`)
-e2e/full-flow.mjs                end-to-end test of the whole lifecycle
-e2e/admin.mjs                    end-to-end test of the back office
-e2e/mcp.mjs                      end-to-end test of the MCP server and OAuth (with the official MCP client SDK)
-e2e/observability.mjs            end-to-end test of the event log, error groups, alerts, digest and telemetry endpoint
-e2e/marketing.mjs                end-to-end test of campaigns, tracking links, visit counting, attribution, spend and advice
+e2e/                             on-demand UI test suite (Playwright, fake Resend/Paddle/WhatsApp; see e2e/README.md)
+e2e/live-smoke.mjs               read-only check of a deployed site
 src/instrumentation.ts           sends every server error Next.js catches to the event log
 ```
 
@@ -160,29 +157,17 @@ Emails (including sign-in links) are printed to the terminal when no email provi
 ### Changing the database schema
 Edit `src/db/schema.ts`, then run `npm run db:generate`, and commit the new file in `drizzle/`. It is applied on the next deploy.
 
-### End-to-end test
-Runs the full lifecycle (sign-up → items → contacts → per-contact sharing → switch → simulated missed check-ins → release → recipient view → revoke → switch needs a subscription → signed Paddle webhooks → lapsed and renewed subscriptions → delete account) against a production build:
-```bash
-npm run build && npm start > /tmp/server.log 2>&1 &
-set -a; . ./.env.local; set +a
-SERVER_LOG=/tmp/server.log node e2e/full-flow.mjs     # needs Playwright installed globally (NODE_PATH)
-```
+### Tests
+Two kinds, for two moments:
 
-### Back-office test
-With the server above started with `ADMIN_EMAILS=admin@example.com`:
-```bash
-SERVER_LOG=/tmp/server.log node e2e/admin.mjs
-SERVER_LOG=/tmp/server.log node e2e/mcp.mjs     # MCP server + OAuth: discovery, consent, PKCE, refresh rotation, revocation, tools
-SERVER_LOG=/tmp/server.log CRON_SECRET=... node e2e/observability.mjs   # errors, groups, alerts, digest, telemetry (clears the event log)
-SERVER_LOG=/tmp/server.log node e2e/marketing.mjs   # campaigns, ads, links, visits, sign-up attribution, spend, advice
-SERVER_LOG=/tmp/server.log node e2e/sign-in-methods.mjs   # several emails and phones per account, WhatsApp codes
-SERVER_LOG=/tmp/server.log CRON_SECRET=... node e2e/limits.mjs   # every daily limit, alerts, suspension (resets rate_limits)
-```
-
-### Ad pages fit on one screen
-```bash
-node e2e/ads-fit.mjs   # every ad design × 8 screen sizes: no scrolling, button visible
-```
+- **Every change (pipeline):** `npm run typecheck`, `npx eslint src` and `npm run test:unit`. These run in seconds and
+  need no database. The unit tests cover the pure rules (switch, billing, identities, budgets, logs, marketing, URL
+  redaction) and check that every back-office page calls `requireAdmin()`.
+- **Before a release (on demand):** `npm run test:e2e`, the UI suite in `e2e/`. It drives a production build in
+  Chromium (desktop and a phone) against a throwaway local Postgres, with Resend, Paddle and WhatsApp replaced by
+  fakes. It covers sign-in, the guided setup, the vault, contacts, the release switch in both modes, payments,
+  settings, the back office, the MCP server, error tracking, marketing attribution, every abuse limit and phone
+  layouts. It takes a few minutes. See [e2e/README.md](e2e/README.md) for setup and options.
 
 ### Live smoke test
 Checks a deployed site without needing any secrets: health, redirects, security headers, auth guards, cron protection, a real sign-in email sent to Resend's test inbox (`delivered@resend.dev`), and rejection of bad links.
@@ -195,7 +180,7 @@ BASE_URL=https://www.looseends.life node e2e/live-smoke.mjs   # add NODE_USE_ENV
 - **Sign-in methods:** an address or number is only added after it is proven (a link opened while signed in to the same account, or a WhatsApp code typed back), so nobody can attach someone else's address, or attach theirs to someone else's account. The primary address can't be removed, so an account always keeps a way in. Phone codes are 6 digits, valid 10 minutes, stored as hashes, and only the newest one works, with at most 5 tries per code and 10 a day per number. Asking for a code gives the same answer whether or not the number is registered.
 - **Tokens:** login, session, check-in, claim and access tokens are random 256-bit values. Only their SHA-256 hashes are stored; the check-in token is stored encrypted, so reminders can be re-sent.
 - **Authorization:** every server action checks the session, and every query is limited to the signed-in user's rows. Next.js checks the Origin header on server actions, which protects against CSRF.
-- **Back office:** every page and action calls `requireAdmin()` itself. The admin layout's check alone isn't enough, because a client-side navigation request renders a page without its layout; `scripts/check-admin-guard.mjs` (in `npm run test:unit`) and `e2e/admin.mjs` check this.
+- **Back office:** every page and action calls `requireAdmin()` itself. The admin layout's check alone isn't enough, because a client-side navigation request renders a page without its layout; `scripts/check-admin-guard.mjs` (in `npm run test:unit`) and `e2e/specs/admin.spec.ts` check this.
 - **Limits against abuse** (rules in `src/lib/budget-rules.ts`, unit-tested; counters in a Postgres `rate_limits` table, so they hold across serverless instances). Daily limits reset at midnight UTC.
   - **Every email is counted before it is sent** (`spendEmail` in `src/lib/budget.ts`, called by `sendEmail`), so a new feature can't forget. Emails come from three pools:
     - *Sign-in links* (anyone can ask): 500 a day site-wide; per address 5 per 15 minutes and 10 a day; per network 20 an hour and 60 a day.

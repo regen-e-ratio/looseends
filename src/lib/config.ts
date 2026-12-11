@@ -8,6 +8,16 @@ export function appUrl(): string {
   return "http://localhost:3000";
 }
 
+/**
+ * Base URL of an outside API (Resend, Paddle, WhatsApp). The end-to-end tests point these at local fakes with
+ * RESEND_API_URL, PADDLE_API_URL and WHATSAPP_API_URL. Ignored on Vercel, so a deployment always talks to the real
+ * services.
+ */
+export function serviceUrl(name: "RESEND" | "PADDLE" | "WHATSAPP", real: string): string {
+  const override = process.env.VERCEL ? "" : process.env[`${name}_API_URL`];
+  return (override || real).replace(/\/$/, "");
+}
+
 export const SESSION_DAYS = 30;
 export const LOGIN_TOKEN_MINUTES = 20;
 /** During the grace period, re-send the reminder every 1–3 days so there are always several reminders. */

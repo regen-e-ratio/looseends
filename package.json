@@ -10,7 +10,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:unit": "node scripts/check-admin-guard.mjs && tsx src/components/analytics.test.ts && tsx src/lib/switch-rules.test.ts && tsx src/lib/billing-rules.test.ts && tsx src/lib/log-rules.test.ts && tsx src/lib/marketing-rules.test.ts && tsx src/lib/identity-rules.test.ts && tsx src/lib/budget-rules.test.ts"
+    "test:unit": "node scripts/check-admin-guard.mjs && tsx src/components/analytics.test.ts && tsx src/lib/switch-rules.test.ts && tsx src/lib/billing-rules.test.ts && tsx src/lib/log-rules.test.ts && tsx src/lib/marketing-rules.test.ts && tsx src/lib/identity-rules.test.ts && tsx src/lib/budget-rules.test.ts",
+    "test:e2e": "node e2e/run.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
+    "@playwright/test": "1.63.0",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.2",

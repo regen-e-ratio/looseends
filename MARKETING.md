@@ -28,8 +28,7 @@ The gallery shows every design alternative live, at desktop and phone size, with
 3. Register it in `src/marketing/ads/index.ts`: add it to an audience's `variants`, or add a new audience with `slug` and `defaultVariant` (and optionally its onboarding suggestions in `src/lib/onboarding.ts`).
 4. Check it fits on one screen at 8 phone, tablet and desktop sizes:
    ```bash
-   npm run build && npm start &
-   node e2e/ads-fit.mjs          # BASE_URL=https://www.looseends.life to check production
+   npm run test:e2e -- specs/layout.spec.ts -g "ad pages"
    ```
 
 ## Ad URLs

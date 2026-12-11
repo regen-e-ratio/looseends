@@ -13,6 +13,7 @@ import {
 } from "./billing-rules";
 
 import { accessLevel } from "./billing-rules";
+import { serviceUrl } from "./config";
 import { activateSwitch } from "./switch";
 
 export { accessLevel, type Access } from "./billing-rules";
@@ -32,7 +33,7 @@ function paddleEnv() {
     apiKey: process.env.PADDLE_API_KEY ?? "",
     webhookSecret: process.env.PADDLE_WEBHOOK_SECRET ?? "",
     environment: sandbox ? ("sandbox" as const) : ("production" as const),
-    apiBase: sandbox ? "https://sandbox-api.paddle.com" : "https://api.paddle.com",
+    apiBase: serviceUrl("PADDLE", sandbox ? "https://sandbox-api.paddle.com" : "https://api.paddle.com"),
   };
 }
 
